@@ -3,11 +3,23 @@
 ## Build and test
 
 ```bash
-go build -o bin/cmdr.exe
-go test ./...
-go test -race ./...
-go vet ./...
-golangci-lint run ./...
+make build
+make test
+make test-race
+make vet
+make lint
+```
+
+On Windows, `make build` generates the local executable at:
+
+```text
+bin/local/windows/amd64/cmdr.exe
+```
+
+Linux and macOS hosts generate the corresponding executable under:
+
+```text
+bin/local/<os>/<arch>/cmdr
 ```
 
 ## Gemini ASK

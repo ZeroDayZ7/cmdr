@@ -4,8 +4,8 @@
     {
       "label": "Build cmdr",
       "type": "shell",
-      "command": "go",
-      "args": ["build", "-o", "bin/cmdr.exe", "."],
+      "command": "make",
+      "args": ["build"],
       "group": {
         "kind": "build",
         "isDefault": true

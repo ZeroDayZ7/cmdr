@@ -238,7 +238,6 @@ Cleanup removes only generated project artifacts:
 - `bin/local/`
 - `bin/linux/`
 - `bin/windows/`
-- `bin/cmdr.exe`
 - temporary `resource_windows_*.syso` files
 
 It does not remove source files or user configuration.
