@@ -54,12 +54,14 @@ func registerCustomCommands(root *cobra.Command) {
 			Short:              description,
 			DisableFlagParsing: true,
 			Args:               cobra.ArbitraryArgs,
+			SilenceErrors:      true,
+			SilenceUsage:       true,
 			RunE: func(cmd *cobra.Command, args []string) error {
 				workingDir, err := workingDirectory()
 				if err != nil {
 					return err
 				}
-				return custom.Execute(definition, args, cmd.OutOrStdout(), cmd.ErrOrStderr(), workingDir)
+				return custom.Execute(definition, args, os.Stdout, os.Stderr, workingDir)
 			},
 		})
 	}

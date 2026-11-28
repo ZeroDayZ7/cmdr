@@ -2,6 +2,7 @@ package customcommands
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -130,6 +131,10 @@ func TestExecuteRejectsMissingExecutableAndPropagatesExitCode(t *testing.T) {
 	err = Execute(definition, nil, &stdout, &stderr, workingDir)
 	if err == nil || !strings.Contains(err.Error(), "exited with code") {
 		t.Fatalf("expected exit code error, got %v", err)
+	}
+	var processErr *ProcessError
+	if !errors.As(err, &processErr) || processErr.Code != 7 {
+		t.Fatalf("expected process code 7, got %+v", err)
 	}
 }
 

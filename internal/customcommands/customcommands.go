@@ -308,6 +308,7 @@ func Execute(definition Command, args []string, stdout, stderr io.Writer, workin
 	commandArgs = append(commandArgs, args...)
 	cmd := exec.Command(definition.Executable, commandArgs...)
 	cmd.Dir = workingDir
+	cmd.Stdin = os.Stdin
 
 	if strings.TrimSpace(definition.Output) != "" {
 		outputPath := filepath.Clean(definition.Output)
@@ -358,10 +359,22 @@ func Execute(definition Command, args []string, stdout, stderr io.Writer, workin
 	return nil
 }
 
+type ProcessError struct {
+	Code int
+	Err  error
+}
+
+func (e *ProcessError) Error() string {
+	if e.Code >= 0 {
+		return fmt.Sprintf("custom command exited with code %d", e.Code)
+	}
+	return fmt.Sprintf("execute custom command: %v", e.Err)
+}
+
 func formatExecError(err error) error {
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
-		return fmt.Errorf("custom command exited with code %d", exitErr.ExitCode())
+		return &ProcessError{Code: exitErr.ExitCode(), Err: err}
 	}
-	return fmt.Errorf("execute custom command: %w", err)
+	return &ProcessError{Code: -1, Err: err}
 }
