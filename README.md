@@ -115,6 +115,47 @@ Initialize the default assets configuration:
 cmdr assets config init
 ```
 
+### Custom commands
+
+Generate a ready-to-use configuration with safe example commands:
+
+```bash
+cmdr custom init
+```
+
+This creates `~/.cmdr/commands.json` if it does not already exist. It never overwrites an existing configuration. The defaults include useful Git and Go shortcuts such as `gstatus`, `gdiff`, `glog`, `gtest`, and `gvet`.
+
+Alternatively, define executable shortcuts manually in `~/.cmdr/commands.json`:
+
+```json
+{
+  "commands": {
+    "gdif": {
+      "description": "Export Git diff to patch file",
+      "command": "git",
+      "args": ["diff"],
+      "output": "roznice.patch"
+    },
+    "gstatus": {
+      "description": "Show Git status",
+      "command": "git",
+      "args": ["status", "--short"]
+    }
+  }
+}
+```
+
+Execution uses `os/exec` with separate executable and argument fields; no shell or scripting language is invoked, and shell operators such as `>` and `|` are passed literally. Commands execute in the current working directory. Existing configured output files are never overwritten. Output is written to a temporary file and published only after the process succeeds, so failures do not leave partial output.
+
+The `command` field is the executable name or path, `args` is an ordered argument list, and `description` is optional text shown in help. `output` is an optional relative or absolute file path; relative paths are resolved beneath the directory where CMDR is launched. The configuration contains executable definitions, so only add commands and paths you trust.
+
+```bash
+cmdr gdif
+cmdr gstatus
+cmdr custom list
+cmdr custom validate
+```
+
 ### Gemini ASK
 
 Set `GEMINI_API_KEY` or configure `apiKey` in the CMDR configuration:

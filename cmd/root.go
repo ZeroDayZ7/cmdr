@@ -69,6 +69,7 @@ func init() {
 		system.NewChecksumCmd(l),      // checksum
 		system.NewKillPortCmd(),       // killport
 		system.NewKillProcessCmd(),    // killprocess
-
+		newCustomCmd(),
 	)
+	registerCustomCommands(rootCmd)
 }
