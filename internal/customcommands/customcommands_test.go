@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -165,6 +166,85 @@ func TestExecutePassesArgumentsSeparately(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "configured value") || !strings.Contains(stdout.String(), "runtime value") {
 		t.Fatalf("arguments not passed correctly: %q", stdout.String())
+	}
+}
+
+func TestExecuteShellExpressions(t *testing.T) {
+	dir := t.TempDir()
+	var stdout, stderr bytes.Buffer
+
+	if runtime.GOOS == "windows" {
+		definition := Command{Executable: "echo hello>shell.txt && echo world>>shell.txt"}
+		if err := Execute(definition, nil, &stdout, &stderr, dir); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "shell.txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), "hello") || !strings.Contains(string(data), "world") {
+			t.Fatalf("unexpected redirected output: %q", data)
+		}
+
+		stdout.Reset()
+		if err := Execute(Command{Executable: "echo first | findstr first"}, nil, &stdout, &stderr, dir); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(stdout.String(), "first") {
+			t.Fatalf("pipe output missing: %q", stdout.String())
+		}
+	} else {
+		definition := Command{Executable: "printf 'hello' > shell.txt && printf 'world' >> shell.txt"}
+		if err := Execute(definition, nil, &stdout, &stderr, dir); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "shell.txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(data) != "helloworld" {
+			t.Fatalf("unexpected redirected output: %q", data)
+		}
+
+		stdout.Reset()
+		if err := Execute(Command{Executable: "printf 'first\\nsecond\\n' | grep first"}, nil, &stdout, &stderr, dir); err != nil {
+			t.Fatal(err)
+		}
+		if stdout.String() != "first\n" {
+			t.Fatalf("pipe output = %q", stdout.String())
+		}
+	}
+}
+
+func TestExecuteShellEnvironmentAndWorkingDirectory(t *testing.T) {
+	dir := t.TempDir()
+	var stdout, stderr bytes.Buffer
+	t.Setenv("CMDR_SHELL_TEST", "expanded")
+
+	var command string
+	if runtime.GOOS == "windows" {
+		command = "echo %CMDR_SHELL_TEST% && cd"
+	} else {
+		command = "printf '%s\\n' \"$CMDR_SHELL_TEST\" && pwd"
+	}
+	if err := Execute(Command{Executable: command}, nil, &stdout, &stderr, dir); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stdout.String(), "expanded") || !strings.Contains(stdout.String(), dir) {
+		t.Fatalf("environment or working directory not preserved: %q", stdout.String())
+	}
+}
+
+func TestExecuteShellNonZeroExitCode(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	command := "exit 7"
+	if runtime.GOOS == "windows" {
+		command = "exit /b 7"
+	}
+	err := Execute(Command{Executable: command}, nil, &stdout, &stderr, t.TempDir())
+	var processErr *ProcessError
+	if !errors.As(err, &processErr) || processErr.Code != 7 {
+		t.Fatalf("expected shell exit code 7, got %v", err)
 	}
 }
 

@@ -125,7 +125,7 @@ cmdr custom init
 
 This creates `~/.cmdr/commands.json` if it does not already exist. It never overwrites an existing configuration. The defaults include useful Git and Go shortcuts such as `gstatus`, `gdiff`, `glog`, `gtest`, and `gvet`.
 
-Alternatively, define executable shortcuts manually in `~/.cmdr/commands.json`:
+Alternatively, define executable shortcuts manually in `~/.cmdr/commands.json`. Use `command` with `args` for direct executable execution:
 
 ```json
 {
@@ -144,6 +144,27 @@ Alternatively, define executable shortcuts manually in `~/.cmdr/commands.json`:
   }
 }
 ```
+
+For complete shell expressions, use `command` without `args`. CMDR runs it through `cmd.exe /C` on Windows or `/bin/sh -c` on Linux and macOS:
+
+```json
+{
+  "commands": {
+    "gdiff": {
+      "description": "Export Git diff to patch file",
+      "command": "git diff > roznice.patch"
+    },
+    "gexport": {
+      "description": "Export Git history",
+      "command": "git log --oneline -50 > history.txt"
+    }
+  }
+}
+```
+
+Shell commands support native redirection, pipes, chaining, quoting, and environment-variable expansion. Shell commands execute in the current working directory and run with the user's permissions. Treat `commands.json` as trusted configuration: it can execute arbitrary commands, so never add untrusted definitions automatically.
+
+Direct `command` + `args` execution remains available and is preferable when you do not need shell features. `output` remains supported for direct and shell definitions.
 
 Execution uses `os/exec` with separate executable and argument fields; no shell or scripting language is invoked, and shell operators such as `>` and `|` are passed literally. Commands execute in the current working directory. Existing configured output files are never overwritten. Output is written to a temporary file and published only after the process succeeds, so failures do not leave partial output.
 

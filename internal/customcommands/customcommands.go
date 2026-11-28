@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 
 	"github.com/zerodayz7/cmdr/internal/profiles"
@@ -49,6 +50,7 @@ func DefaultConfig() Config {
 		"goenv":   {Description: "Show Go environment", Executable: "go", Args: []string{"env", "GOPATH", "GOMOD", "GOVERSION"}},
 		"gtest":   {Description: "Run all Go tests", Executable: "go", Args: []string{"test", "./..."}},
 		"gvet":    {Description: "Run Go static analysis", Executable: "go", Args: []string{"vet", "./..."}},
+		"gexport": {Description: "Export recent Git history", Executable: "git log --oneline -50 > history.txt"},
 	}}
 }
 
@@ -304,9 +306,22 @@ func Execute(definition Command, args []string, stdout, stderr io.Writer, workin
 	if strings.TrimSpace(definition.Executable) == "" {
 		return errors.New("custom command executable is required")
 	}
-	commandArgs := append([]string(nil), definition.Args...)
-	commandArgs = append(commandArgs, args...)
-	cmd := exec.Command(definition.Executable, commandArgs...)
+
+	var cmd *exec.Cmd
+	if len(definition.Args) > 0 {
+		commandArgs := append([]string(nil), definition.Args...)
+		commandArgs = append(commandArgs, args...)
+		cmd = exec.Command(definition.Executable, commandArgs...)
+	} else {
+		if len(args) > 0 {
+			return errors.New("runtime arguments cannot be appended to a shell command; quote arguments in the command configuration")
+		}
+		if runtime.GOOS == "windows" {
+			cmd = exec.Command("cmd.exe", "/C", definition.Executable)
+		} else {
+			cmd = exec.Command("/bin/sh", "-c", definition.Executable)
+		}
+	}
 	cmd.Dir = workingDir
 	cmd.Stdin = os.Stdin
 
