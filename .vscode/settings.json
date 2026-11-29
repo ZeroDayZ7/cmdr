@@ -8,6 +8,9 @@
     // "**/.github": true,
     // "**/.gitignore": true,
     // "**/bin/": true,
+
+    "**/templates": true,
+
     // "**/README.md": true,
     "**/LICENSE": true,
     "**/SECURITY.md": true
@@ -23,6 +26,7 @@
     "**/README.md": true,
     "**/LICENSE": true,
     "**/SECURITY.md": true,
+    "**/templates": true,
     "**/.gitattributes": true,
     "**/.gitignore": true
   },
