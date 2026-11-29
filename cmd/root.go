@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"os"
 
 	"github.com/spf13/cobra"
@@ -12,6 +13,7 @@ import (
 	"github.com/zerodayz7/cmdr/cmd/system"
 	"github.com/zerodayz7/cmdr/cmd/tools"
 	"github.com/zerodayz7/cmdr/internal/branding"
+	"github.com/zerodayz7/cmdr/internal/customcommands"
 	"github.com/zerodayz7/cmdr/internal/logger"
 )
 
@@ -31,6 +33,13 @@ var rootCmd = &cobra.Command{
 // #region Execute
 func Execute() {
 	if err := rootCmd.Execute(); err != nil {
+		var processErr *customcommands.ProcessError
+		if errors.As(err, &processErr) {
+			if processErr.Code >= 0 {
+				os.Exit(processErr.Code)
+			}
+			os.Exit(1)
+		}
 		l.Error("Critical failure: %v", err)
 		os.Exit(1)
 	}
@@ -69,6 +78,7 @@ func init() {
 		system.NewChecksumCmd(l),      // checksum
 		system.NewKillPortCmd(),       // killport
 		system.NewKillProcessCmd(),    // killprocess
-
+		newCustomCmd(),
 	)
+	registerCustomCommands(rootCmd)
 }

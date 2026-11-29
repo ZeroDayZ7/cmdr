@@ -222,6 +222,5 @@ release: release-check
 
 clean:
 	@rm -rf "$(DIST_DIR)" bin/local bin/linux bin/windows
-	@rm -f bin/cmdr.exe
 	@find . -maxdepth 1 -type f -name 'resource_windows_*.syso' -delete 2>/dev/null || true
 	@echo 'Generated CMDR build and release artifacts removed'
