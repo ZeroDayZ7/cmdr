@@ -7,11 +7,11 @@ import (
 	"testing"
 )
 
-func TestWritePreparedPasswordJSONPreservesOldAndPermissions(t *testing.T) {
+func TestWritePreparedPasswordJSONPreservesSecureExistingPermissions(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "passwords.json")
 	old := []byte(`{"password":"old"}`)
-	if err := os.WriteFile(path, old, 0o640); err != nil {
+	if err := os.WriteFile(path, old, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	newData := []byte(`{"password":"new"}`)
@@ -30,8 +30,48 @@ func TestWritePreparedPasswordJSONPreservesOldAndPermissions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if info.Mode().Perm() != 0o640 {
+		if info.Mode().Perm() != 0o600 {
 			t.Fatalf("mode = %o", info.Mode().Perm())
 		}
+	}
+}
+
+func TestWritePreparedPasswordJSONSecuresInsecureExistingPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		return
+	}
+
+	root := t.TempDir()
+	path := filepath.Join(root, "passwords.json")
+	if err := os.WriteFile(path, []byte(`{"password":"old"}`), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := writePreparedPasswordJSON(path, []byte(`{"password":"new"}`)); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode = %o, want 600", info.Mode().Perm())
+	}
+}
+
+func TestWritePreparedPasswordJSONCreatesSecureFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		return
+	}
+
+	path := filepath.Join(t.TempDir(), "passwords.json")
+	if err := writePreparedPasswordJSON(path, []byte(`{"password":"new"}`)); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode = %o, want 600", info.Mode().Perm())
 	}
 }
