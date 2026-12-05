@@ -113,3 +113,27 @@ cmdr ask models --refresh
 ```
 
 Model discovery uses paginated `GET /v1beta/models` requests and filters models using `supportedGenerationMethods`. Embedding, image, video, music and other non-text-generation models are not presented as text-generation options.
+
+## Checksum
+
+`checksum` (aliases: `csum`, `sha`) supports SHA-256, SHA-512, and MD5.
+
+```bash
+# Compute the default SHA-256 checksum
+cmdr checksum installer.msi
+
+# Verify a hash directly
+cmdr checksum installer.msi --verify HASH
+
+# Verify against a checksum file
+cmdr checksum installer.msi --check installer.msi.sha256
+
+# Use SHA-512
+cmdr checksum installer.msi -a sha512 --verify HASH
+
+# Preserve the existing output-file modes
+cmdr checksum installer.msi -o
+cmdr checksum installer.msi -f installer.sha256
+```
+
+Verification matching is case-insensitive. `--verify` and `--check` cannot be combined with each other or with `--output`/`--file`. Checksum files may contain a standard `HASH  filename` entry or a single hash with no filename; multiple or empty entries are rejected.
