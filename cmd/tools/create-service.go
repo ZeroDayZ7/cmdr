@@ -9,18 +9,20 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var serviceName string
-
 // NewCreateServiceCmd generates a new microservice folder from a predefined template.
 func NewCreateServiceCmd() *cobra.Command {
+	var serviceName string
 	cmd := &cobra.Command{
 		Use:     "create-service",
 		Aliases: []string{"cs"},
 		Short:   "Create a new microservice from template",
 		Long:    "Generates a new microservice folder based on a predefined template",
 		RunE: func(cmd *cobra.Command, args []string) error {
+
 			if serviceName == "" {
-				fmt.Print("Enter the name of the microservice: ")
+				if _, err := fmt.Fprint(cmd.OutOrStdout(), "Enter the name of the microservice: "); err != nil {
+					return fmt.Errorf("write create-service prompt: %w", err)
+				}
 				if _, err := fmt.Scanln(&serviceName); err != nil {
 					return fmt.Errorf("failed to read service name: %w", err)
 				}
@@ -41,7 +43,9 @@ func NewCreateServiceCmd() *cobra.Command {
 				return fmt.Errorf("error copying template: %w", err)
 			}
 
-			fmt.Printf("Microservice created successfully at: %s\n", targetDir)
+			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Microservice created successfully at: %s\n", targetDir); err != nil {
+				return fmt.Errorf("write create-service status: %w", err)
+			}
 			return nil
 		},
 	}

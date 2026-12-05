@@ -9,14 +9,15 @@ import (
 	"github.com/zerodayz7/cmdr/internal/crypto"
 )
 
-var (
-	encryptFile string
-	encryptDir  string
-	encryptKey  string
-	outFolder   string
-)
+type encryptOptions struct {
+	file string
+	dir  string
+	key  string
+	out  string
+}
 
 func newEncryptCmd() *cobra.Command {
+	options := encryptOptions{}
 	cmd := &cobra.Command{
 		Use:     "encrypt",
 		Aliases: []string{"enc"},
@@ -27,9 +28,11 @@ Encrypted file and AES key are saved in the output folder.
 If no key is provided, a random AES key is generated.
 `,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if encryptFile == "" && encryptDir == "" {
+
+			if options.file == "" && options.dir == "" {
 				return fmt.Errorf("please provide --file or --dir")
 			}
+			outFolder := options.out
 			if outFolder == "" {
 				outFolder = "encrypted"
 			}
@@ -38,41 +41,58 @@ If no key is provided, a random AES key is generated.
 			}
 			var key []byte
 			var err error
-			if encryptKey == "" {
+			if options.key == "" {
 				key, err = crypto.GenerateRandomAESKey(32)
 				if err != nil {
 					return err
 				}
-				encryptKey = hex.EncodeToString(key)
-				fmt.Println("Generated AES key:", encryptKey)
 			} else {
-				key, err = hex.DecodeString(encryptKey)
+				key, err = hex.DecodeString(options.key)
 				if err != nil {
 					return fmt.Errorf("failed to decode AES key: %w", err)
 				}
 			}
-			if encryptFile != "" {
-				encPath, keyPath, err := crypto.EncryptFileAES(encryptFile, key, outFolder)
+			if options.file != "" {
+				encPath, keyPath, err := crypto.EncryptFileAES(options.file, key, outFolder)
 				if err != nil {
 					return err
 				}
-				fmt.Println("Encrypted file:", encPath)
-				fmt.Println("AES key saved:", keyPath)
-			} else if encryptDir != "" {
-				encPath, keyPath, err := crypto.EncryptFolderAES(encryptDir, key, outFolder)
+				if _, err := fmt.Fprintln(cmd.OutOrStdout(), "Encrypted file:", encPath); err != nil {
+					return fmt.Errorf("write encryption status: %w", err)
+				}
+				if options.key == "" {
+					if _, err := fmt.Fprintln(cmd.OutOrStdout(), "AES key generated and saved to:", keyPath); err != nil {
+						return fmt.Errorf("write encryption status: %w", err)
+					}
+				} else {
+					if _, err := fmt.Fprintln(cmd.OutOrStdout(), "AES key saved:", keyPath); err != nil {
+						return fmt.Errorf("write encryption status: %w", err)
+					}
+				}
+			} else if options.dir != "" {
+				encPath, keyPath, err := crypto.EncryptFolderAES(options.dir, key, outFolder)
 				if err != nil {
 					return err
 				}
-				fmt.Println("Encrypted folder:", encPath)
-				fmt.Println("AES key saved:", keyPath)
-
+				if _, err := fmt.Fprintln(cmd.OutOrStdout(), "Encrypted folder:", encPath); err != nil {
+					return fmt.Errorf("write encryption status: %w", err)
+				}
+				if options.key == "" {
+					if _, err := fmt.Fprintln(cmd.OutOrStdout(), "AES key generated and saved to:", keyPath); err != nil {
+						return fmt.Errorf("write encryption status: %w", err)
+					}
+				} else {
+					if _, err := fmt.Fprintln(cmd.OutOrStdout(), "AES key saved:", keyPath); err != nil {
+						return fmt.Errorf("write encryption status: %w", err)
+					}
+				}
 			}
 			return nil
 		},
 	}
-	cmd.Flags().StringVarP(&encryptFile, "file", "f", "", "File to encrypt")
-	cmd.Flags().StringVarP(&encryptDir, "dir", "d", "", "Folder to encrypt")
-	cmd.Flags().StringVarP(&encryptKey, "key", "k", "", "AES key in hex (optional)")
-	cmd.Flags().StringVarP(&outFolder, "out", "o", "", "Output folder (default: encrypted)")
+	cmd.Flags().StringVarP(&options.file, "file", "f", "", "File to encrypt")
+	cmd.Flags().StringVarP(&options.dir, "dir", "d", "", "Folder to encrypt")
+	cmd.Flags().StringVarP(&options.key, "key", "k", "", "AES key in hex (optional)")
+	cmd.Flags().StringVarP(&options.out, "out", "o", "", "Output folder (default: encrypted)")
 	return cmd
 }

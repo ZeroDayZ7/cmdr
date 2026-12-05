@@ -209,6 +209,15 @@ cmdr crypto pass-decrypt -f ./encrypted/secret.txt.enc -p "MyPassword123" -o ./d
 # Hash a file with SHA-256
 cmdr checksum ./secret.txt
 
+# Verify a direct SHA-256 hash (matching is case-insensitive)
+cmdr checksum ./secret.txt --verify HASH
+
+# Verify using a checksum file
+cmdr checksum ./secret.txt --check ./secret.txt.sha256
+
+# Verify with SHA-512
+cmdr checksum ./secret.txt -a sha512 --verify HASH
+
 # Generate a SHA-512 checksum file
 cmdr checksum ./secret.txt -a sha512 -o
 ```
