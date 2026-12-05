@@ -24,6 +24,9 @@ func AskConfirmation(message string) bool {
 	return AskConfirmationWithStreams(message, reader, os.Stdout)
 }
 
+// AskConfirmationWithStreams prompts for a yes/no response. For multiple
+// confirmations on the same input, callers should pass a shared *bufio.Reader
+// so buffered lines are not lost between calls.
 func AskConfirmationWithStreams(message string, in io.Reader, out io.Writer) bool {
 	reader, ok := in.(*bufio.Reader)
 	if !ok {
@@ -51,6 +54,8 @@ func AskConfirmationWithStreams(message string, in io.Reader, out io.Writer) boo
 	}
 }
 
+var runProcessCommand = runCommand
+
 // #region terminateProcess
 // Kills the process by PID, using the appropriate command for the OS.
 func TerminateProcess(pid string, osType string) error {
@@ -69,7 +74,7 @@ func TerminateProcessWithStreams(pid string, osType string, out io.Writer) error
 		cmdArgs = []string{"-9", pid}
 	}
 
-	if _, err := runCommand(name, cmdArgs...); err != nil {
+	if _, err := runProcessCommand(name, cmdArgs...); err != nil {
 		return fmt.Errorf("failed to terminate process %s: %w", pid, err)
 	}
 	if _, err := fmt.Fprintf(out, "Process %s terminated.\n", pid); err != nil {
@@ -169,6 +174,9 @@ func ShowProcessInfo(pid string, osType string) {
 }
 
 func ShowProcessInfoWithStreams(pid string, osType string, out io.Writer) error {
+	if out == nil {
+		out = os.Stdout
+	}
 	var cmdArgs []string
 	var name string
 
@@ -180,7 +188,7 @@ func ShowProcessInfoWithStreams(pid string, osType string, out io.Writer) error 
 		cmdArgs = []string{"-p", pid, "-o", "pid,ppid,user,%cpu,%mem,etime,cmd"}
 	}
 
-	output, err := runCommand(name, cmdArgs...)
+	output, err := runProcessCommand(name, cmdArgs...)
 	if err != nil {
 		return err
 	}

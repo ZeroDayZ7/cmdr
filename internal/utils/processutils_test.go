@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 )
@@ -59,5 +60,48 @@ func TestAskConfirmationDefaultsAndAnswers(t *testing.T) {
 func TestAskConfirmationPromptWriteError(t *testing.T) {
 	if AskConfirmationWithStreams("Continue?", strings.NewReader("yes\n"), confirmationWriteError{}) {
 		t.Fatal("write failure must not confirm")
+	}
+}
+
+func TestTerminateProcessWithStreamsReturnsCommandError(t *testing.T) {
+	original := runProcessCommand
+	runProcessCommand = func(string, ...string) ([]byte, error) {
+		return nil, errors.New("termination failed")
+	}
+	t.Cleanup(func() { runProcessCommand = original })
+
+	err := TerminateProcessWithStreams("123", "linux", &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "failed to terminate process 123") {
+		t.Fatalf("expected termination error, got %v", err)
+	}
+}
+
+func TestShowProcessInfoWithStreamsNilWriterFallback(t *testing.T) {
+	original := runProcessCommand
+	runProcessCommand = func(string, ...string) ([]byte, error) {
+		return []byte("process details"), nil
+	}
+	t.Cleanup(func() { runProcessCommand = original })
+
+	originalStdout := os.Stdout
+	readEnd, writeEnd, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = writeEnd
+	t.Cleanup(func() {
+		os.Stdout = originalStdout
+		_ = readEnd.Close()
+		_ = writeEnd.Close()
+	})
+
+	if err := ShowProcessInfoWithStreams("123", "linux", nil); err != nil {
+		t.Fatal(err)
+	}
+	_ = writeEnd.Close()
+	var output bytes.Buffer
+	_, _ = output.ReadFrom(readEnd)
+	if !strings.Contains(output.String(), "process details") {
+		t.Fatalf("stdout fallback missing: %q", output.String())
 	}
 }

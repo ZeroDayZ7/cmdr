@@ -302,8 +302,12 @@ func Write(path string, cfg Config) error {
 	return nil
 }
 
-func Execute(definition Command, args []string, stdout, stderr io.Writer, workingDir string) error {
-	return ExecuteWithStdin(definition, args, stdout, stderr, workingDir, os.Stdin)
+func Execute(definition Command, args []string, stdout, stderr io.Writer, workingDir string, stdin ...io.Reader) error {
+	var input io.Reader = os.Stdin
+	if len(stdin) > 0 && stdin[0] != nil {
+		input = stdin[0]
+	}
+	return ExecuteWithStdin(definition, args, stdout, stderr, workingDir, input)
 }
 
 func ExecuteWithStdin(definition Command, args []string, stdout, stderr io.Writer, workingDir string, stdin io.Reader) error {

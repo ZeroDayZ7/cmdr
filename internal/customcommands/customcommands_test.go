@@ -364,3 +364,32 @@ func TestExecuteUsesAssignedStdin(t *testing.T) {
 		t.Fatalf("expected assigned stdin in output, got %q", stdout.String())
 	}
 }
+
+func TestExecuteVariadicCompatibility(t *testing.T) {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	description := Command{
+		Executable: executable,
+		Args:       []string{"-test.run=TestCustomCommandHelperProcess", "--", "stdin"},
+	}
+
+	var assignedOut, assignedErr bytes.Buffer
+	if err := Execute(description, nil, &assignedOut, &assignedErr, t.TempDir(), strings.NewReader("compatibility-input\n")); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(assignedOut.String(), "compatibility-input") {
+		t.Fatalf("assigned stdin missing from output: %q", assignedOut.String())
+	}
+
+	var nilOut, nilErr bytes.Buffer
+	if err := Execute(description, nil, &nilOut, &nilErr, t.TempDir(), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	var omittedOut, omittedErr bytes.Buffer
+	if err := Execute(description, nil, &omittedOut, &omittedErr, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+}
