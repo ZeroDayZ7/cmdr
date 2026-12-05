@@ -20,11 +20,15 @@ type ProcessInfo struct {
 // #region AskConfirmation
 // Prompts user for yes/no confirmation.
 func AskConfirmation(message string) bool {
-	return AskConfirmationWithStreams(message, os.Stdin, os.Stdout)
+	reader := bufio.NewReader(os.Stdin)
+	return AskConfirmationWithStreams(message, reader, os.Stdout)
 }
 
 func AskConfirmationWithStreams(message string, in io.Reader, out io.Writer) bool {
-	reader := bufio.NewReader(in)
+	reader, ok := in.(*bufio.Reader)
+	if !ok {
+		reader = bufio.NewReader(in)
+	}
 	for {
 		if _, err := fmt.Fprintf(out, "%s (no/yes) [default no]: ", message); err != nil {
 			return false
@@ -49,8 +53,8 @@ func AskConfirmationWithStreams(message string, in io.Reader, out io.Writer) boo
 
 // #region terminateProcess
 // Kills the process by PID, using the appropriate command for the OS.
-func TerminateProcess(pid string, osType string) {
-	_ = TerminateProcessWithStreams(pid, osType, os.Stdout)
+func TerminateProcess(pid string, osType string) error {
+	return TerminateProcessWithStreams(pid, osType, os.Stdout)
 }
 
 func TerminateProcessWithStreams(pid string, osType string, out io.Writer) error {
@@ -161,6 +165,10 @@ func GetProcessesByName(name string) ([]ProcessInfo, error) {
 // #region ShowProcessInfo
 // displays detailed information about a process.
 func ShowProcessInfo(pid string, osType string) {
+	_ = ShowProcessInfoWithStreams(pid, osType, os.Stdout)
+}
+
+func ShowProcessInfoWithStreams(pid string, osType string, out io.Writer) error {
 	var cmdArgs []string
 	var name string
 
@@ -172,7 +180,14 @@ func ShowProcessInfo(pid string, osType string) {
 		cmdArgs = []string{"-p", pid, "-o", "pid,ppid,user,%cpu,%mem,etime,cmd"}
 	}
 
-	_, _ = runCommand(name, cmdArgs...)
+	output, err := runCommand(name, cmdArgs...)
+	if err != nil {
+		return err
+	}
+	if _, err := out.Write(output); err != nil {
+		return fmt.Errorf("write process information: %w", err)
+	}
+	return nil
 }
 
 // #region runCommand

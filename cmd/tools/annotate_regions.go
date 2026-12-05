@@ -27,7 +27,7 @@ func NewAnnotateRegionsCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 
 			// 1. Ładowanie konfiguracji profilów
-			profilesConfig, err := profiles.LoadConfig(cmd.OutOrStdout())
+			profilesConfig, err := profiles.LoadConfigWithOutput(cmd.OutOrStdout())
 			if err != nil {
 				return fmt.Errorf("failed to load profiles: %w", err)
 			}
@@ -66,7 +66,6 @@ func NewAnnotateRegionsCmd() *cobra.Command {
 				ProfilesConfig: profilesConfig,
 				Log:            consoleLogger,
 				Out:            cmd.OutOrStdout(),
-				Err:            cmd.ErrOrStderr(),
 			}
 
 			if cfg.DryRun {

@@ -2,6 +2,7 @@ package logger
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 )
 
@@ -14,10 +15,21 @@ func TestConsoleLoggerUsesAssignedStreams(t *testing.T) {
 	log.Debug("verbose")
 	log.Error("failed")
 
-	if stdout.String() == "" {
-		t.Fatal("expected stdout diagnostics")
+	for _, text := range []string{"[OK]", "[INFO]", "[DEBUG]"} {
+		if !strings.Contains(stdout.String(), text) {
+			t.Fatalf("stdout %q missing %q", stdout.String(), text)
+		}
 	}
-	if stderr.String() == "" {
-		t.Fatal("expected stderr diagnostics")
+	if !strings.Contains(stderr.String(), "[ERROR]") {
+		t.Fatalf("stderr %q missing error output", stderr.String())
+	}
+}
+
+func TestConsoleLoggerDebugRequiresVerbose(t *testing.T) {
+	var stdout bytes.Buffer
+	log := &ConsoleLogger{IsVerbose: false, Out: &stdout}
+	log.Debug("hidden")
+	if stdout.Len() != 0 {
+		t.Fatalf("debug output should be hidden, got %q", stdout.String())
 	}
 }

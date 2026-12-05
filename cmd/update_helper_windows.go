@@ -17,7 +17,7 @@ func NewUpdateHelperCmd() *cobra.Command {
 		Hidden: true,
 		Args:   cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return updater.ApplyWindowsUpdateHelper(target, staged, result, pid, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return updater.ApplyWindowsUpdateHelperWithStreams(target, staged, result, pid, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&target, "target", "", "")

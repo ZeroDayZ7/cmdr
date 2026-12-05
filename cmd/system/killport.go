@@ -1,6 +1,7 @@
 package system
 
 import (
+	"bufio"
 	"fmt"
 	"runtime"
 
@@ -40,8 +41,11 @@ func NewKillPortCmd() *cobra.Command {
 			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Process using port %d: PID=%s\n", port, pid); err != nil {
 				return fmt.Errorf("write killport status: %w", err)
 			}
-			utils.ShowProcessInfo(pid, runtime.GOOS)
-			if force || utils.AskConfirmationWithStreams("Do you want to terminate this process?", cmd.InOrStdin(), cmd.OutOrStdout()) {
+			if err := utils.ShowProcessInfoWithStreams(pid, runtime.GOOS, cmd.OutOrStdout()); err != nil {
+				return fmt.Errorf("show process information: %w", err)
+			}
+			confirmationReader := bufio.NewReader(cmd.InOrStdin())
+			if force || utils.AskConfirmationWithStreams("Do you want to terminate this process?", confirmationReader, cmd.OutOrStdout()) {
 				if err := utils.TerminateProcessWithStreams(pid, runtime.GOOS, cmd.OutOrStdout()); err != nil {
 					return err
 				}

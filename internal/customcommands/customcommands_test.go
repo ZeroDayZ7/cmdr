@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -336,25 +337,30 @@ func TestCustomCommandHelperProcess(t *testing.T) {
 			_, _ = os.Stderr.WriteString("helper stderr")
 			return
 		}
+		if len(tail) > 0 && tail[0] == "stdin" {
+			data, _ := io.ReadAll(os.Stdin)
+			_, _ = os.Stdout.Write(data)
+			return
+		}
 		_, _ = os.Stdout.WriteString(strings.Join(tail, "|"))
 		return
 	}
 }
 
 func TestExecuteUsesAssignedStdin(t *testing.T) {
-	var stdout, stderr bytes.Buffer
-	command := "cat"
-	if runtime.GOOS == "windows" {
-		command = "findstr"
-	}
-	description := Command{Executable: command}
-	if err := Execute(description, nil, &stdout, &stderr, t.TempDir(), strings.NewReader("assigned-input\n")); err != nil {
-		if runtime.GOOS == "windows" {
-			return
-		}
+	executable, err := os.Executable()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if runtime.GOOS != "windows" && !strings.Contains(stdout.String(), "assigned-input") {
+	var stdout, stderr bytes.Buffer
+	description := Command{
+		Executable: executable,
+		Args:       []string{"-test.run=TestCustomCommandHelperProcess", "--", "stdin"},
+	}
+	if err := ExecuteWithStdin(description, nil, &stdout, &stderr, t.TempDir(), strings.NewReader("assigned-input\n")); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stdout.String(), "assigned-input") {
 		t.Fatalf("expected assigned stdin in output, got %q", stdout.String())
 	}
 }

@@ -78,7 +78,7 @@ func removeComments(content string) string {
 // #region removeCommentsFromDir
 func removeCommentsFromDir(cmd *cobra.Command, directory string) error {
 
-	cfg, err := profiles.LoadConfig(cmd.OutOrStdout())
+	cfg, err := profiles.LoadConfigWithOutput(cmd.OutOrStdout())
 	if err != nil {
 		return err
 	}

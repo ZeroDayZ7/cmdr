@@ -9,14 +9,22 @@ import (
 	"sort"
 )
 
-func LoadConfig(output ...io.Writer) (*Config, error) {
+func LoadConfig() (*Config, error) {
+	return loadConfig(os.Stdout)
+}
+
+func LoadConfigWithOutput(out io.Writer) (*Config, error) {
+	return loadConfig(out)
+}
+
+func loadConfig(output io.Writer) (*Config, error) {
 	configPath, err := GetConfigPath()
 	if err != nil {
 		return nil, err
 	}
 
 	if _, err := os.Stat(configPath); os.IsNotExist(err) {
-		return initDefaultConfig(output...)
+		return initDefaultConfig(output)
 	}
 
 	data, err := os.ReadFile(configPath)
@@ -36,7 +44,7 @@ func LoadConfig(output ...io.Writer) (*Config, error) {
 	return &cfg, nil
 }
 
-func initDefaultConfig(output ...io.Writer) (*Config, error) {
+func initDefaultConfig(output io.Writer) (*Config, error) {
 	configPath, err := GetConfigPath()
 	if err != nil {
 		return nil, err
@@ -51,8 +59,8 @@ func initDefaultConfig(output ...io.Writer) (*Config, error) {
 		return nil, fmt.Errorf("failed to create default config at %s: %w", configPath, err)
 	}
 
-	if len(output) > 0 && output[0] != nil {
-		if _, err := fmt.Fprintf(output[0], "⚙️  Initialized default profiles at: %s\n", configPath); err != nil {
+	if output != nil {
+		if _, err := fmt.Fprintf(output, "⚙️  Initialized default profiles at: %s\n", configPath); err != nil {
 			return nil, fmt.Errorf("write profile initialization status: %w", err)
 		}
 	}

@@ -1,6 +1,7 @@
 package system
 
 import (
+	"bufio"
 	"fmt"
 	"runtime"
 
@@ -41,11 +42,12 @@ func NewKillProcessCmd() *cobra.Command {
 				return nil
 			}
 
+			confirmationReader := bufio.NewReader(cmd.InOrStdin())
 			for _, p := range processes {
 				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Found process: %s (PID=%s)\n", p.Name, p.PID); err != nil {
 					return fmt.Errorf("write killprocess status: %w", err)
 				}
-				if force || utils.AskConfirmationWithStreams("Do you want to terminate this process?", cmd.InOrStdin(), cmd.OutOrStdout()) {
+				if force || utils.AskConfirmationWithStreams("Do you want to terminate this process?", confirmationReader, cmd.OutOrStdout()) {
 					if err := utils.TerminateProcessWithStreams(p.PID, runtime.GOOS, cmd.OutOrStdout()); err != nil {
 						return err
 					}

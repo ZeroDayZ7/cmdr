@@ -24,7 +24,7 @@ func NewAnnotateCmd() *cobra.Command {
 		Aliases: []string{"ant", "ato"},
 		Short:   "Insert project path annotations into files",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			profilesConfig, err := profiles.LoadConfig(cmd.OutOrStdout())
+			profilesConfig, err := profiles.LoadConfigWithOutput(cmd.OutOrStdout())
 			if err != nil {
 				return fmt.Errorf("failed to load profiles: %w", err)
 			}
@@ -52,7 +52,6 @@ func NewAnnotateCmd() *cobra.Command {
 				ProfilesConfig: profilesConfig,
 				Log:            consoleLogger,
 				Out:            cmd.OutOrStdout(),
-				Err:            cmd.ErrOrStderr(),
 			}
 
 			var paths []string

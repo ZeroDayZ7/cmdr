@@ -42,7 +42,7 @@ func NewFilesCombineCmd() *cobra.Command {
 
 // #region runFilesCombine
 func runFilesCombine(cmd *cobra.Command, options filesCombineOptions) error {
-	cfg, err := profiles.LoadConfig(cmd.OutOrStdout())
+	cfg, err := profiles.LoadConfigWithOutput(cmd.OutOrStdout())
 	if err != nil {
 		return err
 	}

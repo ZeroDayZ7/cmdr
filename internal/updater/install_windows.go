@@ -123,13 +123,16 @@ func ApplyWindowsUpdate(target, staged string, pid int) error {
 	return nil
 }
 
-func ApplyWindowsUpdateHelper(target, staged, result string, pid int, streams ...io.Writer) error {
-	out, errOut := io.Writer(os.Stdout), io.Writer(os.Stderr)
-	if len(streams) > 0 && streams[0] != nil {
-		out = streams[0]
+func ApplyWindowsUpdateHelper(target, staged, result string, pid int) error {
+	return ApplyWindowsUpdateHelperWithStreams(target, staged, result, pid, os.Stdout, os.Stderr)
+}
+
+func ApplyWindowsUpdateHelperWithStreams(target, staged, result string, pid int, out, errOut io.Writer) error {
+	if out == nil {
+		out = os.Stdout
 	}
-	if len(streams) > 1 && streams[1] != nil {
-		errOut = streams[1]
+	if errOut == nil {
+		errOut = os.Stderr
 	}
 	if err := ValidateUpdatePaths(target, staged, result); err != nil {
 		statusErr := writeUpdateResult(result, "error: "+err.Error())

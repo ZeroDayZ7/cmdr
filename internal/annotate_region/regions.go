@@ -2,7 +2,6 @@ package annotate_region
 
 import (
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -60,7 +59,7 @@ func AnnotateRegions(filePath string, cfg Config, profile *profiles.Profile, ful
 		if cfg.Verbose {
 			out := cfg.Output
 			if out == nil {
-				out = io.Discard
+				out = os.Stdout
 			}
 			if _, err := fmt.Fprintf(out, "[ANNOTATE][%s] Found new regions in: %s\n", profile.Name, filePath); err != nil {
 				return false, fmt.Errorf("write region annotation status: %w", err)

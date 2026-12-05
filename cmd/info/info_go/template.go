@@ -48,7 +48,7 @@ func runTemplate(cmd *cobra.Command, projectName, targetDir string) error {
 
 	mainFiles := map[string]string{
 		"cmd/api/main.go":    "package main\n\nfunc main() {\n\tprintln(\"API service starting...\")\n}\n",
-		"cmd/worker/main.go": "package main\n\nfunc main() {\n\tprintln(\"API service starting...\")\n}\n",
+		"cmd/worker/main.go": "package main\n\nfunc main() {\n\tprintln(\"Worker service starting...\")\n}\n",
 	}
 	for file, content := range mainFiles {
 		fullPath := filepath.Join(projectPath, file)
