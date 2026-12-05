@@ -27,7 +27,7 @@ func NewAnnotateRegionsCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 
 			// 1. Ładowanie konfiguracji profilów
-			profilesConfig, err := profiles.LoadConfig()
+			profilesConfig, err := profiles.LoadConfig(cmd.OutOrStdout())
 			if err != nil {
 				return fmt.Errorf("failed to load profiles: %w", err)
 			}
@@ -56,7 +56,7 @@ func NewAnnotateRegionsCmd() *cobra.Command {
 				activeProfile = profiles.DetectProjectProfile(absTarget, profilesConfig)
 			}
 
-			consoleLogger := &logger.ConsoleLogger{IsVerbose: regVerbose}
+			consoleLogger := &logger.ConsoleLogger{IsVerbose: regVerbose, Out: cmd.OutOrStdout(), Err: cmd.ErrOrStderr()}
 
 			// 3. Poprawne przekazanie ProfilesConfig do obiektu Config
 			cfg := annotate.Config{
@@ -65,6 +65,8 @@ func NewAnnotateRegionsCmd() *cobra.Command {
 				Profile:        activeProfile,
 				ProfilesConfig: profilesConfig,
 				Log:            consoleLogger,
+				Out:            cmd.OutOrStdout(),
+				Err:            cmd.ErrOrStderr(),
 			}
 
 			if cfg.DryRun {

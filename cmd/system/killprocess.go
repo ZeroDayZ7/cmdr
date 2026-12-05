@@ -21,8 +21,10 @@ func NewKillProcessCmd() *cobra.Command {
   Will display all processes matching 'chrome' and allow you to kill them.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if name == "" {
-				fmt.Print("Enter process name: ")
-				if _, err := fmt.Scanln(&name); err != nil {
+				if _, err := fmt.Fprint(cmd.OutOrStdout(), "Enter process name: "); err != nil {
+					return fmt.Errorf("write process prompt: %w", err)
+				}
+				if _, err := fmt.Fscanln(cmd.InOrStdin(), &name); err != nil {
 					return fmt.Errorf("failed to read input: %w", err)
 				}
 			}
@@ -33,17 +35,24 @@ func NewKillProcessCmd() *cobra.Command {
 			}
 
 			if len(processes) == 0 {
-				fmt.Printf("No process found matching '%s'\n", name)
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "No process found matching '%s'\n", name); err != nil {
+					return fmt.Errorf("write killprocess status: %w", err)
+				}
 				return nil
 			}
 
 			for _, p := range processes {
-				fmt.Printf("Found process: %s (PID=%s)\n", p.Name, p.PID)
-				if force || utils.AskConfirmation("Do you want to terminate this process?") {
-					utils.TerminateProcess(p.PID, runtime.GOOS)
-					fmt.Printf("Process %s terminated.\n", p.PID)
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Found process: %s (PID=%s)\n", p.Name, p.PID); err != nil {
+					return fmt.Errorf("write killprocess status: %w", err)
+				}
+				if force || utils.AskConfirmationWithStreams("Do you want to terminate this process?", cmd.InOrStdin(), cmd.OutOrStdout()) {
+					if err := utils.TerminateProcessWithStreams(p.PID, runtime.GOOS, cmd.OutOrStdout()); err != nil {
+						return err
+					}
 				} else {
-					fmt.Println("Process left running.")
+					if _, err := fmt.Fprintln(cmd.OutOrStdout(), "Process left running."); err != nil {
+						return fmt.Errorf("write killprocess status: %w", err)
+					}
 				}
 			}
 

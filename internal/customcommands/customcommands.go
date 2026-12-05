@@ -302,7 +302,7 @@ func Write(path string, cfg Config) error {
 	return nil
 }
 
-func Execute(definition Command, args []string, stdout, stderr io.Writer, workingDir string) error {
+func Execute(definition Command, args []string, stdout, stderr io.Writer, workingDir string, stdin ...io.Reader) error {
 	if strings.TrimSpace(definition.Executable) == "" {
 		return errors.New("custom command executable is required")
 	}
@@ -323,7 +323,9 @@ func Execute(definition Command, args []string, stdout, stderr io.Writer, workin
 		}
 	}
 	cmd.Dir = workingDir
-	cmd.Stdin = os.Stdin
+	if len(stdin) > 0 && stdin[0] != nil {
+		cmd.Stdin = stdin[0]
+	}
 
 	if strings.TrimSpace(definition.Output) != "" {
 		outputPath := filepath.Clean(definition.Output)

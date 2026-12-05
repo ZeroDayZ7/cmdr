@@ -2,10 +2,12 @@ package info_go
 
 import (
 	"fmt"
+
+	"github.com/spf13/cobra"
 )
 
-func runTree() {
-	fmt.Println(`
+func runTree(cmd *cobra.Command) error {
+	_, err := fmt.Fprintln(cmd.OutOrStdout(), `
 .
 ├── cmd/              # Entry points for the app (main.go for each service)
 │   ├── api/          # HTTP API service
@@ -14,20 +16,21 @@ func runTree() {
 │       └── main.go
 ├── internal/         # Private application code (business logic)
 │   ├── service/      # Service layer
-│   ├── repository/   # Database access / repositories
+│   ├── repository/   # Data access
 │   └── config/       # App configuration files
 ├── pkg/              # Public reusable libraries
 ├── api/              # API definitions (OpenAPI/Swagger, gRPC proto)
-├── configs/          # Configuration files (YAML, JSON, TOML)
-├── deployments/      # Deployment files (Docker, Kubernetes)
-├── scripts/          # Helper scripts (DB migrations, setup, CI)
-├── test/             # Integration / e2e tests
-├── migrations/       # Database migration scripts
-├── web/              # Frontend code (if bundled)
-├── build/            # Build outputs, CI/CD scripts
-├── docs/             # Technical documentation
-├── tools/            # Developer tools
-├── assets/           # Static assets (images, fonts, etc.)
-└── vendor/           # Vendored dependencies (optional)
+├── configs/          # YAML, JSON, TOML configuration
+├── deployments/      # Kubernetes, Docker, and deployment files
+├── scripts/          # Build and migration scripts
+├── test/             # Test suites
+├── migrations/       # Database migrations
+├── web/              # Frontend assets
+├── build/            # Build outputs
+├── docs/             # Documentation
+├── tools/            # Developer utilities
+├── assets/           # Static assets
+└── vendor/           # Vendored dependencies
 	`)
+	return err
 }

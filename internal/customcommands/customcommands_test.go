@@ -340,3 +340,21 @@ func TestCustomCommandHelperProcess(t *testing.T) {
 		return
 	}
 }
+
+func TestExecuteUsesAssignedStdin(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	command := "cat"
+	if runtime.GOOS == "windows" {
+		command = "findstr"
+	}
+	description := Command{Executable: command}
+	if err := Execute(description, nil, &stdout, &stderr, t.TempDir(), strings.NewReader("assigned-input\n")); err != nil {
+		if runtime.GOOS == "windows" {
+			return
+		}
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && !strings.Contains(stdout.String(), "assigned-input") {
+		t.Fatalf("expected assigned stdin in output, got %q", stdout.String())
+	}
+}

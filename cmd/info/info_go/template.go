@@ -4,20 +4,20 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/spf13/cobra"
 )
 
-func runTemplate(projectName, targetDir string) {
+func runTemplate(cmd *cobra.Command, projectName, targetDir string) error {
 	if projectName == "" {
-		fmt.Print("Enter project name: ")
-
-		if _, err := fmt.Scanln(&projectName); err != nil {
-			fmt.Printf("❌ Error reading project name: %v\n", err)
-			return
+		if _, err := fmt.Fprint(cmd.OutOrStdout(), "Enter project name: "); err != nil {
+			return fmt.Errorf("write project name prompt: %w", err)
 		}
-
+		if _, err := fmt.Fscanln(cmd.InOrStdin(), &projectName); err != nil {
+			return fmt.Errorf("❌ Error reading project name: %w", err)
+		}
 		if projectName == "" {
-			fmt.Println("❌ Project name cannot be empty")
-			return
+			return fmt.Errorf("❌ Project name cannot be empty")
 		}
 	}
 
@@ -26,39 +26,39 @@ func runTemplate(projectName, targetDir string) {
 	}
 
 	projectPath := filepath.Join(targetDir, projectName)
-
 	if _, err := os.Stat(projectPath); !os.IsNotExist(err) {
-		fmt.Printf("⚠️ Directory already exists: %s\n", projectPath)
-		return
+		_, writeErr := fmt.Fprintf(cmd.OutOrStdout(), "⚠️ Directory already exists: %s\n", projectPath)
+		if writeErr != nil {
+			return fmt.Errorf("write existing-directory status: %w", writeErr)
+		}
+		return nil
 	}
 
 	folders := []string{
 		"cmd/api", "cmd/worker", "internal/service", "internal/repository",
-		"internal/config", "pkg", "api", "configs", "deployments",
-		"scripts", "test", "migrations", "web", "bin", "docs",
-		"tools", "assets", "vendor",
+		"internal/config", "pkg", "api", "configs", "deployments", "scripts", "test",
+		"migrations", "web", "bin", "docs", "tools", "assets", "vendor",
 	}
-
 	for _, f := range folders {
 		path := filepath.Join(projectPath, f)
-		if err := os.MkdirAll(path, 0755); err != nil {
-			fmt.Printf("❌ Failed to create folder %s: %v\n", path, err)
-			return
+		if err := os.MkdirAll(path, 0o755); err != nil {
+			return fmt.Errorf("❌ Failed to create folder %s: %w", path, err)
 		}
 	}
 
 	mainFiles := map[string]string{
 		"cmd/api/main.go":    "package main\n\nfunc main() {\n\tprintln(\"API service starting...\")\n}\n",
-		"cmd/worker/main.go": "package main\n\nfunc main() {\n\tprintln(\"Worker service starting...\")\n}\n",
+		"cmd/worker/main.go": "package main\n\nfunc main() {\n\tprintln(\"API service starting...\")\n}\n",
 	}
-
 	for file, content := range mainFiles {
 		fullPath := filepath.Join(projectPath, file)
-		if err := os.WriteFile(fullPath, []byte(content), 0644); err != nil {
-			fmt.Printf("❌ Failed to create file %s: %v\n", fullPath, err)
-			return
+		if err := os.WriteFile(fullPath, []byte(content), 0o644); err != nil {
+			return fmt.Errorf("❌ Failed to create file %s: %w", fullPath, err)
 		}
 	}
 
-	fmt.Printf("🚀 Go project template created successfully at: %s\n", projectPath)
+	if _, err := fmt.Fprintf(cmd.OutOrStdout(), "🚀 Go project template created successfully at: %s\n", projectPath); err != nil {
+		return fmt.Errorf("write project template status: %w", err)
+	}
+	return nil
 }

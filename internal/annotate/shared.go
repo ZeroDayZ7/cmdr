@@ -2,6 +2,7 @@ package annotate
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -26,6 +27,8 @@ type Config struct {
 	Profile        *profiles.Profile
 	ProfilesConfig *profiles.Config
 	Log            Logger
+	Out            io.Writer
+	Err            io.Writer
 }
 
 func AnnotateFile(path string, cfg Config, commentGen func(relPath string, style string) string) error {

@@ -3,6 +3,7 @@ package utils
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"runtime"
@@ -19,10 +20,19 @@ type ProcessInfo struct {
 // #region AskConfirmation
 // Prompts user for yes/no confirmation.
 func AskConfirmation(message string) bool {
-	reader := bufio.NewReader(os.Stdin)
+	return AskConfirmationWithStreams(message, os.Stdin, os.Stdout)
+}
+
+func AskConfirmationWithStreams(message string, in io.Reader, out io.Writer) bool {
+	reader := bufio.NewReader(in)
 	for {
-		fmt.Print(message + " (no/yes) [default no]: ")
-		input, _ := reader.ReadString('\n')
+		if _, err := fmt.Fprintf(out, "%s (no/yes) [default no]: ", message); err != nil {
+			return false
+		}
+		input, err := reader.ReadString('\n')
+		if err != nil && len(input) == 0 {
+			return false
+		}
 		input = strings.TrimSpace(strings.ToLower(input))
 		switch input {
 		case "", "no":
@@ -30,7 +40,9 @@ func AskConfirmation(message string) bool {
 		case "yes":
 			return true
 		default:
-			fmt.Println("Please enter 'yes' or 'no'.")
+			if _, err := fmt.Fprintln(out, "Please enter 'yes' or 'no'."); err != nil {
+				return false
+			}
 		}
 	}
 }
@@ -38,6 +50,10 @@ func AskConfirmation(message string) bool {
 // #region terminateProcess
 // Kills the process by PID, using the appropriate command for the OS.
 func TerminateProcess(pid string, osType string) {
+	_ = TerminateProcessWithStreams(pid, osType, os.Stdout)
+}
+
+func TerminateProcessWithStreams(pid string, osType string, out io.Writer) error {
 	var cmdArgs []string
 	var name string
 
@@ -50,10 +66,12 @@ func TerminateProcess(pid string, osType string) {
 	}
 
 	if _, err := runCommand(name, cmdArgs...); err != nil {
-		fmt.Printf("Failed to terminate process %s: %v\n", pid, err)
-		return
+		return fmt.Errorf("failed to terminate process %s: %w", pid, err)
 	}
-	fmt.Printf("Process %s terminated.\n", pid)
+	if _, err := fmt.Fprintf(out, "Process %s terminated.\n", pid); err != nil {
+		return fmt.Errorf("write termination result: %w", err)
+	}
+	return nil
 }
 
 // #region GetPIDByPort

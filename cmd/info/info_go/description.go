@@ -1,9 +1,13 @@
 package info_go
 
-import "fmt"
+import (
+	"fmt"
 
-func runDescription() {
-	fmt.Println(`
+	"github.com/spf13/cobra"
+)
+
+func runDescription(cmd *cobra.Command) error {
+	_, err := fmt.Fprintln(cmd.OutOrStdout(), `
 Go is commonly used for:
 1. API and microservices
 2. Network services (HTTP, TCP, gRPC)
@@ -14,4 +18,5 @@ Go is commonly used for:
 7. Rapid backend prototyping
 ...and more.
 	`)
+	return err
 }

@@ -24,6 +24,7 @@ func Process(targetPath string, cfg annotate.Config, ctx context.Context) error 
 		DryRun:  cfg.DryRun,
 		Verbose: cfg.Verbose,
 		Context: ctx,
+		Output:  cfg.Out,
 	}
 
 	for i := 0; i < runtime.NumCPU(); i++ {

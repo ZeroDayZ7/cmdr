@@ -5,6 +5,7 @@ package updater
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -122,7 +123,14 @@ func ApplyWindowsUpdate(target, staged string, pid int) error {
 	return nil
 }
 
-func ApplyWindowsUpdateHelper(target, staged, result string, pid int) error {
+func ApplyWindowsUpdateHelper(target, staged, result string, pid int, streams ...io.Writer) error {
+	out, errOut := io.Writer(os.Stdout), io.Writer(os.Stderr)
+	if len(streams) > 0 && streams[0] != nil {
+		out = streams[0]
+	}
+	if len(streams) > 1 && streams[1] != nil {
+		errOut = streams[1]
+	}
 	if err := ValidateUpdatePaths(target, staged, result); err != nil {
 		statusErr := writeUpdateResult(result, "error: "+err.Error())
 		if statusErr != nil {
@@ -136,10 +144,10 @@ func ApplyWindowsUpdateHelper(target, staged, result string, pid int) error {
 		statusErr := writeUpdateResult(result, "error: "+err.Error())
 		_ = os.Remove(staged)
 		if statusErr != nil {
-			fmt.Fprintf(os.Stderr, "cmdr update failed: %v; additionally could not write update status: %v\n", err, statusErr)
+			_, _ = fmt.Fprintf(errOut, "cmdr update failed: %v; additionally could not write update status: %v\n", err, statusErr)
 			return fmt.Errorf("%w; additionally could not write update status: %v", err, statusErr)
 		}
-		fmt.Fprintf(os.Stderr, "cmdr update failed: %v\n", err)
+		_, _ = fmt.Fprintf(errOut, "cmdr update failed: %v\n", err)
 		return err
 	}
 
@@ -147,7 +155,9 @@ func ApplyWindowsUpdateHelper(target, staged, result string, pid int) error {
 	if statusErr := writeUpdateResult(result, "success"); statusErr != nil {
 		return fmt.Errorf("update replaced executable, but could not write success status: %w", statusErr)
 	}
-	fmt.Println("cmdr Windows update completed successfully.")
+	if _, err := fmt.Fprintln(out, "cmdr Windows update completed successfully."); err != nil {
+		return fmt.Errorf("write update success status: %w", err)
+	}
 	return nil
 }
 

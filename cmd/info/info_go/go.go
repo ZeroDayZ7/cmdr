@@ -40,20 +40,17 @@ Examples:
   # Generate a Go project template in a specific directory
   cmdr info go -p -n myservice -D ./projects
 `,
-		Run: func(cmd *cobra.Command, args []string) {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			if showTree {
-				runTree()
-				return
+				return runTree(cmd)
 			}
 			if showDesc {
-				runDescription()
-				return
+				return runDescription(cmd)
 			}
 			if showTemplate {
-				runTemplate(projectName, targetDir)
-				return
+				return runTemplate(cmd, projectName, targetDir)
 			}
-			_ = cmd.Help()
+			return cmd.Help()
 		},
 	}
 

@@ -23,7 +23,7 @@ func NewCreateServiceCmd() *cobra.Command {
 				if _, err := fmt.Fprint(cmd.OutOrStdout(), "Enter the name of the microservice: "); err != nil {
 					return fmt.Errorf("write create-service prompt: %w", err)
 				}
-				if _, err := fmt.Scanln(&serviceName); err != nil {
+				if _, err := fmt.Fscanln(cmd.InOrStdin(), &serviceName); err != nil {
 					return fmt.Errorf("failed to read service name: %w", err)
 				}
 			}
