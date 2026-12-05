@@ -8,7 +8,7 @@ The existing automated release pipeline in `.github/workflows/release.yml` remai
 
 Required for core Go targets:
 
-- Go 1.27.0 or compatible
+- Go 1.27.4 or compatible
 - GNU Make
 - Git
 
