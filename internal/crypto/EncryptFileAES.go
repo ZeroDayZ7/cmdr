@@ -37,10 +37,10 @@ func EncryptFileAES(inputPath string, key []byte, outDir string) (string, string
 
 	legacyKeyTemp, err := prepareKeyFile(keyPath, key)
 	if err != nil {
-		return "", "", fmt.Errorf("prepare legacy AES key: %w", err)
+		return encPath, CipherKeySidecarPath(encPath), nil
 	}
 	if err := publishSingleFile(legacyKeyTemp, keyPath); err != nil {
-		return "", "", err
+		return encPath, CipherKeySidecarPath(encPath), nil
 	}
 
 	return encPath, keyPath, nil

@@ -2,6 +2,7 @@ package tools
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -24,7 +25,7 @@ func NewRemoveCommentsCmd() *cobra.Command {
 		Aliases: []string{"rmc", "clean-comments"},
 		Short:   "Remove comments based on project profile",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runRemoveComments(options)
+			return runRemoveComments(cmd, options)
 		},
 	}
 
@@ -34,7 +35,7 @@ func NewRemoveCommentsCmd() *cobra.Command {
 }
 
 // #region runRemoveComments
-func runRemoveComments(options removeCommentsOptions) error {
+func runRemoveComments(cmd *cobra.Command, options removeCommentsOptions) error {
 	if options.file != "" {
 		return removeCommentsFromFile(options.file)
 	}
@@ -43,7 +44,7 @@ func runRemoveComments(options removeCommentsOptions) error {
 	if targetDir == "" {
 		targetDir = "."
 	}
-	return removeCommentsFromDir(targetDir)
+	return removeCommentsFromDir(cmd, targetDir)
 }
 
 // #region removeCommentsFromFile
@@ -75,7 +76,7 @@ func removeComments(content string) string {
 }
 
 // #region removeCommentsFromDir
-func removeCommentsFromDir(directory string) error {
+func removeCommentsFromDir(cmd *cobra.Command, directory string) error {
 
 	cfg, err := profiles.LoadConfig()
 	if err != nil {
@@ -110,7 +111,9 @@ func removeCommentsFromDir(directory string) error {
 			ext := filepath.Ext(name)
 			if isSupportedExtension(ext) {
 				if err := removeCommentsFromFile(path); err != nil {
-					return fmt.Errorf("could not clean %s: %w", path, err)
+					if writeErr := writeRemoveCommentsWarning(cmd.ErrOrStderr(), path, err); writeErr != nil {
+						return writeErr
+					}
 				}
 			}
 		}
@@ -125,3 +128,11 @@ func isSupportedExtension(ext string) bool {
 }
 
 // #endregion
+
+func writeRemoveCommentsWarning(w io.Writer, path string, err error) error {
+	_, writeErr := fmt.Fprintf(w, "Warning: could not clean %s: %v\n", path, err)
+	if writeErr != nil {
+		return fmt.Errorf("write remove-comments warning: %w", writeErr)
+	}
+	return nil
+}

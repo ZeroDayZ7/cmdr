@@ -126,3 +126,32 @@ func TestEncryptFolderAESFailureDoesNotLeaveStaleSuccessOutput(t *testing.T) {
 		t.Fatalf("temporary ZIP files remain after failure: %v", temps)
 	}
 }
+
+func TestEncryptFolderAESLegacyMirrorPublicationFailureDoesNotFailArtifact(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "folder")
+	outDir := filepath.Join(root, "encrypted")
+	if err := os.MkdirAll(filepath.Join(source, "nested"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, "nested", "file.txt"), []byte("folder mirror test"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(outDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(outDir, "key.txt"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	encPath, _, err := EncryptFolderAES(source, make([]byte, 32), outDir)
+	if err != nil {
+		t.Fatalf("mirror failure should not fail folder encryption: %v", err)
+	}
+	if _, err := os.Stat(encPath); err != nil {
+		t.Fatalf("ciphertext missing: %v", err)
+	}
+	if _, err := os.Stat(CipherKeySidecarPath(encPath)); err != nil {
+		t.Fatalf("sidecar missing: %v", err)
+	}
+}

@@ -290,3 +290,31 @@ func TestReadCipherKeyPrefersSidecarOverLegacyKey(t *testing.T) {
 		t.Fatal("ReadCipherKey did not fall back to legacy key.txt")
 	}
 }
+
+func TestEncryptFileAESLegacyMirrorPublicationFailureDoesNotFailArtifact(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "secret.txt")
+	outDir := filepath.Join(root, "encrypted")
+	if err := os.MkdirAll(outDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(source, []byte("mirror publication test"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	keyPath := filepath.Join(outDir, "key.txt")
+	if err := os.Mkdir(keyPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	key := make([]byte, 32)
+	encPath, _, err := EncryptFileAES(source, key, outDir)
+	if err != nil {
+		t.Fatalf("mirror failure should not fail artifact encryption: %v", err)
+	}
+	if _, err := os.Stat(encPath); err != nil {
+		t.Fatalf("ciphertext missing: %v", err)
+	}
+	if _, err := os.Stat(CipherKeySidecarPath(encPath)); err != nil {
+		t.Fatalf("sidecar missing: %v", err)
+	}
+}
