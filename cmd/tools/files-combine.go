@@ -29,7 +29,7 @@ func NewFilesCombineCmd() *cobra.Command {
 		Short:   "Combine contents of files based on detected project profile",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			defer resetCommandFlags(cmd)
-			return runFilesCombine(cmd, args, options)
+			return runFilesCombine(cmd, options)
 		},
 	}
 
@@ -41,7 +41,7 @@ func NewFilesCombineCmd() *cobra.Command {
 }
 
 // #region runFilesCombine
-func runFilesCombine(cmd *cobra.Command, args []string, options filesCombineOptions) error {
+func runFilesCombine(cmd *cobra.Command, options filesCombineOptions) error {
 	cfg, err := profiles.LoadConfig()
 	if err != nil {
 		return err

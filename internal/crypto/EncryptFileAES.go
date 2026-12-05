@@ -195,6 +195,10 @@ func backupExistingFile(path string) (backup string, existed bool, err error) {
 
 	backupFile, err := os.CreateTemp(filepath.Dir(path), ".cmdr-backup-*.tmp")
 	if err != nil {
+		closeErr := source.Close()
+		if closeErr != nil {
+			return "", false, errors.Join(err, fmt.Errorf("close source file: %w", closeErr))
+		}
 		return "", false, err
 	}
 	backup = backupFile.Name()

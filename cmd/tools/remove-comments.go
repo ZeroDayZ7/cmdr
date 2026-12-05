@@ -25,7 +25,7 @@ func NewRemoveCommentsCmd() *cobra.Command {
 		Short:   "Remove comments based on project profile",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			defer resetCommandFlags(cmd)
-			return runRemoveComments(cmd, args, options)
+			return runRemoveComments(options)
 		},
 	}
 
@@ -35,7 +35,7 @@ func NewRemoveCommentsCmd() *cobra.Command {
 }
 
 // #region runRemoveComments
-func runRemoveComments(cmd *cobra.Command, args []string, options removeCommentsOptions) error {
+func runRemoveComments(options removeCommentsOptions) error {
 	if options.file != "" {
 		return removeCommentsFromFile(options.file)
 	}

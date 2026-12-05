@@ -47,10 +47,6 @@ If no key is provided, a random AES key is generated.
 				if err != nil {
 					return err
 				}
-				_ = hex.EncodeToString(key)
-				if _, err := fmt.Fprintln(cmd.OutOrStdout(), "Generated AES key is saved to key.txt; the key is not printed to standard output."); err != nil {
-					return fmt.Errorf("write encryption status: %w", err)
-				}
 			} else {
 				key, err = hex.DecodeString(options.key)
 				if err != nil {
@@ -65,8 +61,14 @@ If no key is provided, a random AES key is generated.
 				if _, err := fmt.Fprintln(cmd.OutOrStdout(), "Encrypted file:", encPath); err != nil {
 					return fmt.Errorf("write encryption status: %w", err)
 				}
-				if _, err := fmt.Fprintln(cmd.OutOrStdout(), "AES key saved:", keyPath); err != nil {
-					return fmt.Errorf("write encryption status: %w", err)
+				if options.key == "" {
+					if _, err := fmt.Fprintln(cmd.OutOrStdout(), "AES key generated and saved to:", keyPath); err != nil {
+						return fmt.Errorf("write encryption status: %w", err)
+					}
+				} else {
+					if _, err := fmt.Fprintln(cmd.OutOrStdout(), "AES key saved:", keyPath); err != nil {
+						return fmt.Errorf("write encryption status: %w", err)
+					}
 				}
 			} else if options.dir != "" {
 				encPath, keyPath, err := crypto.EncryptFolderAES(options.dir, key, outFolder)
@@ -76,8 +78,14 @@ If no key is provided, a random AES key is generated.
 				if _, err := fmt.Fprintln(cmd.OutOrStdout(), "Encrypted folder:", encPath); err != nil {
 					return fmt.Errorf("write encryption status: %w", err)
 				}
-				if _, err := fmt.Fprintln(cmd.OutOrStdout(), "AES key saved:", keyPath); err != nil {
-					return fmt.Errorf("write encryption status: %w", err)
+				if options.key == "" {
+					if _, err := fmt.Fprintln(cmd.OutOrStdout(), "AES key generated and saved to:", keyPath); err != nil {
+						return fmt.Errorf("write encryption status: %w", err)
+					}
+				} else {
+					if _, err := fmt.Fprintln(cmd.OutOrStdout(), "AES key saved:", keyPath); err != nil {
+						return fmt.Errorf("write encryption status: %w", err)
+					}
 				}
 			}
 			return nil
