@@ -1,8 +1,10 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -113,5 +115,35 @@ func TestLoadConfigExplicitFalseValuesAreKept(t *testing.T) {
 	}
 	if cfg.Presets["favicon"].PreserveTransparency {
 		t.Fatal("expected explicit preserve_transparency=false to remain false")
+	}
+}
+
+func TestDefaultAssetsConfigJSONMatchesDefaultConfig(t *testing.T) {
+	data, err := defaultAssetsConfigJSON()
+	if err != nil {
+		t.Fatalf("defaultAssetsConfigJSON returned error: %v", err)
+	}
+	if len(data) == 0 || data[len(data)-1] != '\n' {
+		t.Fatal("expected default config JSON to end with a newline")
+	}
+
+	var got Config
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatalf("unmarshal generated config: %v", err)
+	}
+	want := DefaultConfig()
+	if !reflect.DeepEqual(&got, want) {
+		t.Fatalf("generated config = %#v, want %#v", &got, want)
+	}
+}
+
+func TestValidatePresetFaviconFallbackUsesDefaultPreset(t *testing.T) {
+	got, err := validatePreset("favicon", Preset{PreserveTransparency: true})
+	if err != nil {
+		t.Fatalf("validatePreset returned error: %v", err)
+	}
+	want := defaultFaviconPreset()
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("favicon fallback = %#v, want %#v", got, want)
 	}
 }

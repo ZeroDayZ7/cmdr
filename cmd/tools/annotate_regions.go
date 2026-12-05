@@ -11,22 +11,23 @@ import (
 	"github.com/zerodayz7/cmdr/internal/profiles"
 )
 
-var (
-	regDir     string
-	regFile    string
-	regProfile string
-	regDryRun  bool
-	regVerbose bool
-)
-
 func NewAnnotateRegionsCmd() *cobra.Command {
+	var (
+		regDir     string
+		regFile    string
+		regProfile string
+		regDryRun  bool
+		regVerbose bool
+	)
+
 	cmd := &cobra.Command{
 		Use:     "annotate-regions",
 		Aliases: []string{"reg", "ann"},
 		Short:   "Wraps functions with #region tags",
 		RunE: func(cmd *cobra.Command, args []string) error {
+
 			// 1. Ładowanie konfiguracji profilów
-			profilesConfig, err := profiles.LoadConfig()
+			profilesConfig, err := profiles.LoadConfigWithOutput(cmd.OutOrStdout())
 			if err != nil {
 				return fmt.Errorf("failed to load profiles: %w", err)
 			}
@@ -55,7 +56,7 @@ func NewAnnotateRegionsCmd() *cobra.Command {
 				activeProfile = profiles.DetectProjectProfile(absTarget, profilesConfig)
 			}
 
-			consoleLogger := &logger.ConsoleLogger{IsVerbose: regVerbose}
+			consoleLogger := &logger.ConsoleLogger{IsVerbose: regVerbose, Out: cmd.OutOrStdout(), Err: cmd.ErrOrStderr()}
 
 			// 3. Poprawne przekazanie ProfilesConfig do obiektu Config
 			cfg := annotate.Config{
@@ -64,6 +65,7 @@ func NewAnnotateRegionsCmd() *cobra.Command {
 				Profile:        activeProfile,
 				ProfilesConfig: profilesConfig,
 				Log:            consoleLogger,
+				Out:            cmd.OutOrStdout(),
 			}
 
 			if cfg.DryRun {

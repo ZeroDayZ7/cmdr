@@ -24,7 +24,7 @@ func NewAnnotateCmd() *cobra.Command {
 		Aliases: []string{"ant", "ato"},
 		Short:   "Insert project path annotations into files",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			profilesConfig, err := profiles.LoadConfig()
+			profilesConfig, err := profiles.LoadConfigWithOutput(cmd.OutOrStdout())
 			if err != nil {
 				return fmt.Errorf("failed to load profiles: %w", err)
 			}
@@ -43,7 +43,7 @@ func NewAnnotateCmd() *cobra.Command {
 				}
 			}
 
-			consoleLogger := &logger.ConsoleLogger{IsVerbose: verbose}
+			consoleLogger := &logger.ConsoleLogger{IsVerbose: verbose, Out: cmd.OutOrStdout(), Err: cmd.ErrOrStderr()}
 
 			cfg := shared.Config{
 				DryRun:         dryRun,
@@ -51,6 +51,7 @@ func NewAnnotateCmd() *cobra.Command {
 				Profile:        activeProfile,
 				ProfilesConfig: profilesConfig,
 				Log:            consoleLogger,
+				Out:            cmd.OutOrStdout(),
 			}
 
 			var paths []string
@@ -95,7 +96,9 @@ func NewAnnotateCmd() *cobra.Command {
 			}
 
 			if verbose {
-				fmt.Printf("\nFinished: %d tasks, %d errors\n", len(results), errCount)
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "\nFinished: %d tasks, %d errors\n", len(results), errCount); err != nil {
+					return fmt.Errorf("write annotation summary: %w", err)
+				}
 			}
 
 			return nil

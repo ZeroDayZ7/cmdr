@@ -2,6 +2,7 @@ package tools
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -11,37 +12,39 @@ import (
 	"github.com/zerodayz7/cmdr/internal/profiles"
 )
 
-var (
-	removeFile string
-	removeDir  string
-)
+type removeCommentsOptions struct {
+	file string
+	dir  string
+}
 
 // #region NewRemoveCommentsCmd
 func NewRemoveCommentsCmd() *cobra.Command {
+	options := removeCommentsOptions{}
 	cmd := &cobra.Command{
 		Use:     "remove-comments",
 		Aliases: []string{"rmc", "clean-comments"},
 		Short:   "Remove comments based on project profile",
-		RunE:    runRemoveComments,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runRemoveComments(cmd, options)
+		},
 	}
 
-	cmd.Flags().StringVarP(&removeFile, "file", "f", "", "Path to specific file")
-	cmd.Flags().StringVarP(&removeDir, "directory", "d", "", "Path to directory")
+	cmd.Flags().StringVarP(&options.file, "file", "f", "", "Path to specific file")
+	cmd.Flags().StringVarP(&options.dir, "directory", "d", "", "Path to directory")
 	return cmd
 }
 
 // #region runRemoveComments
-func runRemoveComments(cmd *cobra.Command, args []string) error {
-	if removeFile != "" {
-		return removeCommentsFromFile(removeFile)
+func runRemoveComments(cmd *cobra.Command, options removeCommentsOptions) error {
+	if options.file != "" {
+		return removeCommentsFromFile(options.file)
 	}
 
-	targetDir := removeDir
+	targetDir := options.dir
 	if targetDir == "" {
 		targetDir = "."
 	}
-
-	return removeCommentsFromDir(targetDir)
+	return removeCommentsFromDir(cmd, targetDir)
 }
 
 // #region removeCommentsFromFile
@@ -57,7 +60,6 @@ func removeCommentsFromFile(filePath string) error {
 		return fmt.Errorf("failed to write file %s: %w", filePath, err)
 	}
 
-	fmt.Printf("Cleaned: %s\n", filePath)
 	return nil
 }
 
@@ -74,9 +76,9 @@ func removeComments(content string) string {
 }
 
 // #region removeCommentsFromDir
-func removeCommentsFromDir(directory string) error {
+func removeCommentsFromDir(cmd *cobra.Command, directory string) error {
 
-	cfg, err := profiles.LoadConfig()
+	cfg, err := profiles.LoadConfigWithOutput(cmd.OutOrStdout())
 	if err != nil {
 		return err
 	}
@@ -86,7 +88,6 @@ func removeCommentsFromDir(directory string) error {
 	ignoredItems := cfg.Global.Ignore
 	if activeProfile != nil {
 		ignoredItems = append(ignoredItems, activeProfile.Ignore...)
-		fmt.Printf("Using profile: %s for comment removal\n", activeProfile.Name)
 	}
 
 	return filepath.Walk(directory, func(path string, info os.FileInfo, err error) error {
@@ -110,7 +111,9 @@ func removeCommentsFromDir(directory string) error {
 			ext := filepath.Ext(name)
 			if isSupportedExtension(ext) {
 				if err := removeCommentsFromFile(path); err != nil {
-					fmt.Fprintf(os.Stderr, "Warning: could not clean %s: %v\n", path, err)
+					if writeErr := writeRemoveCommentsWarning(cmd.ErrOrStderr(), path, err); writeErr != nil {
+						return writeErr
+					}
 				}
 			}
 		}
@@ -122,4 +125,14 @@ func removeCommentsFromDir(directory string) error {
 func isSupportedExtension(ext string) bool {
 	supported := []string{".go", ".dart", ".ts", ".js", ".tsx", ".jsx", ".c", ".cpp", ".java"}
 	return slices.Contains(supported, ext)
+}
+
+// #endregion
+
+func writeRemoveCommentsWarning(w io.Writer, path string, err error) error {
+	_, writeErr := fmt.Fprintf(w, "Warning: could not clean %s: %v\n", path, err)
+	if writeErr != nil {
+		return fmt.Errorf("write remove-comments warning: %w", writeErr)
+	}
+	return nil
 }

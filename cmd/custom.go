@@ -61,7 +61,7 @@ func registerCustomCommands(root *cobra.Command) {
 				if err != nil {
 					return err
 				}
-				return custom.Execute(definition, args, os.Stdout, os.Stderr, workingDir)
+				return custom.ExecuteWithStdin(definition, args, cmd.OutOrStdout(), cmd.ErrOrStderr(), workingDir, cmd.InOrStdin())
 			},
 		})
 	}

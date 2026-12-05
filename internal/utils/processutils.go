@@ -3,6 +3,7 @@ package utils
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"runtime"
@@ -20,9 +21,25 @@ type ProcessInfo struct {
 // Prompts user for yes/no confirmation.
 func AskConfirmation(message string) bool {
 	reader := bufio.NewReader(os.Stdin)
+	return AskConfirmationWithStreams(message, reader, os.Stdout)
+}
+
+// AskConfirmationWithStreams prompts for a yes/no response. For multiple
+// confirmations on the same input, callers should pass a shared *bufio.Reader
+// so buffered lines are not lost between calls.
+func AskConfirmationWithStreams(message string, in io.Reader, out io.Writer) bool {
+	reader, ok := in.(*bufio.Reader)
+	if !ok {
+		reader = bufio.NewReader(in)
+	}
 	for {
-		fmt.Print(message + " (no/yes) [default no]: ")
-		input, _ := reader.ReadString('\n')
+		if _, err := fmt.Fprintf(out, "%s (no/yes) [default no]: ", message); err != nil {
+			return false
+		}
+		input, err := reader.ReadString('\n')
+		if err != nil && len(input) == 0 {
+			return false
+		}
 		input = strings.TrimSpace(strings.ToLower(input))
 		switch input {
 		case "", "no":
@@ -30,14 +47,22 @@ func AskConfirmation(message string) bool {
 		case "yes":
 			return true
 		default:
-			fmt.Println("Please enter 'yes' or 'no'.")
+			if _, err := fmt.Fprintln(out, "Please enter 'yes' or 'no'."); err != nil {
+				return false
+			}
 		}
 	}
 }
 
+var runProcessCommand = runCommand
+
 // #region terminateProcess
 // Kills the process by PID, using the appropriate command for the OS.
-func TerminateProcess(pid string, osType string) {
+func TerminateProcess(pid string, osType string) error {
+	return TerminateProcessWithStreams(pid, osType, os.Stdout)
+}
+
+func TerminateProcessWithStreams(pid string, osType string, out io.Writer) error {
 	var cmdArgs []string
 	var name string
 
@@ -49,11 +74,13 @@ func TerminateProcess(pid string, osType string) {
 		cmdArgs = []string{"-9", pid}
 	}
 
-	if _, err := runCommand(name, cmdArgs...); err != nil {
-		fmt.Printf("Failed to terminate process %s: %v\n", pid, err)
-		return
+	if _, err := runProcessCommand(name, cmdArgs...); err != nil {
+		return fmt.Errorf("failed to terminate process %s: %w", pid, err)
 	}
-	fmt.Printf("Process %s terminated.\n", pid)
+	if _, err := fmt.Fprintf(out, "Process %s terminated.\n", pid); err != nil {
+		return fmt.Errorf("write termination result: %w", err)
+	}
+	return nil
 }
 
 // #region GetPIDByPort
@@ -143,6 +170,13 @@ func GetProcessesByName(name string) ([]ProcessInfo, error) {
 // #region ShowProcessInfo
 // displays detailed information about a process.
 func ShowProcessInfo(pid string, osType string) {
+	_ = ShowProcessInfoWithStreams(pid, osType, os.Stdout)
+}
+
+func ShowProcessInfoWithStreams(pid string, osType string, out io.Writer) error {
+	if out == nil {
+		out = os.Stdout
+	}
 	var cmdArgs []string
 	var name string
 
@@ -154,7 +188,14 @@ func ShowProcessInfo(pid string, osType string) {
 		cmdArgs = []string{"-p", pid, "-o", "pid,ppid,user,%cpu,%mem,etime,cmd"}
 	}
 
-	_, _ = runCommand(name, cmdArgs...)
+	output, err := runProcessCommand(name, cmdArgs...)
+	if err != nil {
+		return err
+	}
+	if _, err := out.Write(output); err != nil {
+		return fmt.Errorf("write process information: %w", err)
+	}
+	return nil
 }
 
 // #region runCommand

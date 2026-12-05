@@ -57,7 +57,13 @@ func AnnotateRegions(filePath string, cfg Config, profile *profiles.Profile, ful
 
 	if modified {
 		if cfg.Verbose {
-			fmt.Printf("[ANNOTATE][%s] Found new regions in: %s\n", profile.Name, filePath)
+			out := cfg.Output
+			if out == nil {
+				out = os.Stdout
+			}
+			if _, err := fmt.Fprintf(out, "[ANNOTATE][%s] Found new regions in: %s\n", profile.Name, filePath); err != nil {
+				return false, fmt.Errorf("write region annotation status: %w", err)
+			}
 		}
 
 		if cfg.DryRun {

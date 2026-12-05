@@ -3,19 +3,28 @@ package profiles
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
 )
 
 func LoadConfig() (*Config, error) {
+	return loadConfig(os.Stdout)
+}
+
+func LoadConfigWithOutput(out io.Writer) (*Config, error) {
+	return loadConfig(out)
+}
+
+func loadConfig(output io.Writer) (*Config, error) {
 	configPath, err := GetConfigPath()
 	if err != nil {
 		return nil, err
 	}
 
 	if _, err := os.Stat(configPath); os.IsNotExist(err) {
-		return initDefaultConfig()
+		return initDefaultConfig(output)
 	}
 
 	data, err := os.ReadFile(configPath)
@@ -35,7 +44,7 @@ func LoadConfig() (*Config, error) {
 	return &cfg, nil
 }
 
-func initDefaultConfig() (*Config, error) {
+func initDefaultConfig(output io.Writer) (*Config, error) {
 	configPath, err := GetConfigPath()
 	if err != nil {
 		return nil, err
@@ -50,7 +59,11 @@ func initDefaultConfig() (*Config, error) {
 		return nil, fmt.Errorf("failed to create default config at %s: %w", configPath, err)
 	}
 
-	fmt.Printf("⚙️  Initialized default profiles at: %s\n", configPath)
+	if output != nil {
+		if _, err := fmt.Fprintf(output, "⚙️  Initialized default profiles at: %s\n", configPath); err != nil {
+			return nil, fmt.Errorf("write profile initialization status: %w", err)
+		}
+	}
 
 	var cfg Config
 	if err := json.Unmarshal([]byte(DefaultProfilesConfig), &cfg); err != nil {

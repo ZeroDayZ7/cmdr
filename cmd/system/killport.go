@@ -1,6 +1,7 @@
 package system
 
 import (
+	"bufio"
 	"fmt"
 	"runtime"
 
@@ -21,24 +22,37 @@ func NewKillPortCmd() *cobra.Command {
   Will display the process using port 3000 and allow you to kill it.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if port == 0 {
-				fmt.Print("Enter port: ")
-				if _, err := fmt.Scanln(&port); err != nil {
+				if _, err := fmt.Fprint(cmd.OutOrStdout(), "Enter port: "); err != nil {
+					return fmt.Errorf("write port prompt: %w", err)
+				}
+				if _, err := fmt.Fscanln(cmd.InOrStdin(), &port); err != nil {
 					return fmt.Errorf("invalid port input: %w", err)
 				}
 			}
 
 			pid, err := utils.GetPIDByPort(port)
 			if err != nil || pid == "" {
-				fmt.Printf("No process is using port %d\n", port)
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "No process is using port %d\n", port); err != nil {
+					return fmt.Errorf("write killport status: %w", err)
+				}
 				return nil
 			}
 
-			fmt.Printf("Process using port %d: PID=%s\n", port, pid)
-			utils.ShowProcessInfo(pid, runtime.GOOS)
-			if force || utils.AskConfirmation("Do you want to terminate this process?") {
-				utils.TerminateProcess(pid, runtime.GOOS)
+			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Process using port %d: PID=%s\n", port, pid); err != nil {
+				return fmt.Errorf("write killport status: %w", err)
+			}
+			if err := utils.ShowProcessInfoWithStreams(pid, runtime.GOOS, cmd.OutOrStdout()); err != nil {
+				return fmt.Errorf("show process information: %w", err)
+			}
+			confirmationReader := bufio.NewReader(cmd.InOrStdin())
+			if force || utils.AskConfirmationWithStreams("Do you want to terminate this process?", confirmationReader, cmd.OutOrStdout()) {
+				if err := utils.TerminateProcessWithStreams(pid, runtime.GOOS, cmd.OutOrStdout()); err != nil {
+					return err
+				}
 			} else {
-				fmt.Println("Process left running.")
+				if _, err := fmt.Fprintln(cmd.OutOrStdout(), "Process left running."); err != nil {
+					return fmt.Errorf("write killport status: %w", err)
+				}
 			}
 			return nil
 		},

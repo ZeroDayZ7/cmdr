@@ -3,6 +3,7 @@ package tools
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,33 +14,35 @@ import (
 	"github.com/zerodayz7/cmdr/internal/utils"
 )
 
-var (
+type filesCombineOptions struct {
 	outputFile  string
 	extensions  string
 	excludeDirs string
-	includeDirs string // Nowa flaga na konkretne foldery
-)
+	includeDirs string
+}
 
 // #region NewFilesCombineCmd
 func NewFilesCombineCmd() *cobra.Command {
+	options := filesCombineOptions{outputFile: "combined.txt"}
 	cmd := &cobra.Command{
 		Use:     "files-combine",
 		Aliases: []string{"fc", "combine-files"},
 		Short:   "Combine contents of files based on detected project profile",
-		RunE:    runFilesCombine,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runFilesCombine(cmd, options)
+		},
 	}
 
-	cmd.Flags().StringVarP(&extensions, "extensions", "e", "", "Override: Comma-separated extensions (e.g. go,proto)")
-	cmd.Flags().StringVarP(&outputFile, "name", "n", "combined.txt", "Name of the output file")
-	cmd.Flags().StringVarP(&excludeDirs, "exclude", "x", "", "Override: Additional directories to exclude")
-	cmd.Flags().StringVarP(&includeDirs, "dir", "d", "", "Target directories to scan, comma-separated (e.g. internal/profiles,pkg)")
-
+	cmd.Flags().StringVarP(&options.extensions, "extensions", "e", "", "Override: Comma-separated extensions (e.g. go,proto)")
+	cmd.Flags().StringVarP(&options.outputFile, "name", "n", "combined.txt", "Name of the output file")
+	cmd.Flags().StringVarP(&options.excludeDirs, "exclude", "x", "", "Override: Additional directories to exclude")
+	cmd.Flags().StringVarP(&options.includeDirs, "dir", "d", "", "Target directories to scan, comma-separated (e.g. internal/profiles,pkg)")
 	return cmd
 }
 
 // #region runFilesCombine
-func runFilesCombine(cmd *cobra.Command, args []string) error {
-	cfg, err := profiles.LoadConfig()
+func runFilesCombine(cmd *cobra.Command, options filesCombineOptions) error {
+	cfg, err := profiles.LoadConfigWithOutput(cmd.OutOrStdout())
 	if err != nil {
 		return err
 	}
@@ -47,20 +50,22 @@ func runFilesCombine(cmd *cobra.Command, args []string) error {
 	currDir, _ := os.Getwd()
 	activeProfile := profiles.DetectProjectProfile(currDir, cfg)
 
-	finalExtensions := prepareExtensions(activeProfile)
-	ignoredItems := prepareIgnored(cfg, activeProfile)
+	finalExtensions := prepareExtensions(activeProfile, options)
+	ignoredItems := prepareIgnored(cfg, activeProfile, options)
 
 	if activeProfile != nil {
-		fmt.Printf("Detected profile: %s\n", activeProfile.Name)
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Detected profile: %s\n", activeProfile.Name); err != nil {
+			return err
+		}
 	}
 
 	// Ustalamy punkty startowe dla skanowania
 	targets := []string{"."}
-	if includeDirs != "" {
-		targets = utils.ParseCommaSeparated(includeDirs)
+	if options.includeDirs != "" {
+		targets = utils.ParseCommaSeparated(options.includeDirs)
 	}
 
-	file, err := os.Create(outputFile)
+	file, err := os.Create(options.outputFile)
 	if err != nil {
 		return err
 	}
@@ -74,7 +79,9 @@ func runFilesCombine(cmd *cobra.Command, args []string) error {
 
 		// Sprawdzamy czy katalog w ogóle istnieje, żeby nie wywalić się w połowie zapisu
 		if _, err := os.Stat(targetClean); os.IsNotExist(err) {
-			fmt.Fprintf(os.Stderr, "Warning: Target directory does not exist: %s\n", targetClean)
+			if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "Warning: Target directory does not exist: %s\n", targetClean); err != nil {
+				return err
+			}
 			continue
 		}
 
@@ -100,7 +107,7 @@ func runFilesCombine(cmd *cobra.Command, args []string) error {
 
 			// Przekazujemy 'path' zamiast 'name' do nagłówka pliku,
 			// aby w pliku wynikowym było widać pełną ścieżkę (np. internal/profiles/file.go)
-			return writeFileContent(writer, path, path)
+			return writeFileContent(writer, path, path, cmd.ErrOrStderr())
 		})
 
 		if err != nil {
@@ -116,14 +123,16 @@ func runFilesCombine(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to close combined file: %w", err)
 	}
 
-	fmt.Printf("✅ Finished! Combined into: %s\n", outputFile)
+	if _, err := fmt.Fprintf(cmd.OutOrStdout(), "✅ Finished! Combined into: %s\n", options.outputFile); err != nil {
+		return fmt.Errorf("write files-combine status: %w", err)
+	}
 	return nil
 }
 
 // #region prepareExtensions
-func prepareExtensions(p *profiles.Profile) []string {
-	if extensions != "" {
-		return utils.ParseCommaSeparated(extensions)
+func prepareExtensions(p *profiles.Profile, options filesCombineOptions) []string {
+	if options.extensions != "" {
+		return utils.ParseCommaSeparated(options.extensions)
 	}
 	if p != nil {
 		return p.Extensions
@@ -132,13 +141,13 @@ func prepareExtensions(p *profiles.Profile) []string {
 }
 
 // #region prepareIgnored
-func prepareIgnored(cfg *profiles.Config, p *profiles.Profile) []string {
+func prepareIgnored(cfg *profiles.Config, p *profiles.Profile, options filesCombineOptions) []string {
 	list := cfg.Global.Ignore
 	if p != nil {
 		list = append(list, p.Ignore...)
 	}
-	if excludeDirs != "" {
-		list = append(list, utils.ParseCommaSeparated(excludeDirs)...)
+	if options.excludeDirs != "" {
+		list = append(list, utils.ParseCommaSeparated(options.excludeDirs)...)
 	}
 	return list
 }
@@ -178,10 +187,12 @@ func isAllowed(ext, name string, allowedExts []string, p *profiles.Profile) bool
 }
 
 // #region writeFileContent
-func writeFileContent(w *bufio.Writer, path, headerName string) error {
+func writeFileContent(w *bufio.Writer, path, headerName string, stderr io.Writer) error {
 	content, err := os.ReadFile(path)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: could not read file %s: %v\n", path, err)
+		if _, writeErr := fmt.Fprintf(stderr, "Warning: could not read file %s: %v\n", path, err); writeErr != nil {
+			return fmt.Errorf("write read-file warning: %w", writeErr)
+		}
 		return nil
 	}
 

@@ -11,20 +11,12 @@ import (
 	assetimage "github.com/zerodayz7/cmdr/internal/assets/image"
 )
 
-const defaultAssetsConfigJSON = `{
-  "defaults": {
-    "output_dir": "generated",
-    "format": "png",
-    "overwrite": false
-  },
-  "presets": {
-    "favicon": {
-      "sizes": [16, 32, 48, 180, 192, 512],
-      "format": "png",
-      "preserve_transparency": true
-    }
-  }
-}`
+const (
+	defaultOutputDir = "generated"
+	defaultFormat    = "png"
+)
+
+var defaultFaviconSizes = []int{16, 32, 48, 180, 192, 512}
 
 var supportedFormats = map[string]bool{
 	"png":  true,
@@ -50,17 +42,33 @@ type Config struct {
 	Presets  map[string]Preset `json:"presets"`
 }
 
+func defaultDefaults() Defaults {
+	return Defaults{OutputDir: defaultOutputDir, Format: defaultFormat, Overwrite: false}
+}
+
+func defaultFaviconPreset() Preset {
+	return Preset{
+		Sizes:                append([]int(nil), defaultFaviconSizes...),
+		Format:               defaultFormat,
+		PreserveTransparency: true,
+	}
+}
+
 func DefaultConfig() *Config {
 	return &Config{
-		Defaults: Defaults{OutputDir: "generated", Format: "png", Overwrite: false},
+		Defaults: defaultDefaults(),
 		Presets: map[string]Preset{
-			"favicon": {
-				Sizes:                []int{16, 32, 48, 180, 192, 512},
-				Format:               "png",
-				PreserveTransparency: true,
-			},
+			"favicon": defaultFaviconPreset(),
 		},
 	}
+}
+
+func defaultAssetsConfigJSON() ([]byte, error) {
+	data, err := json.MarshalIndent(DefaultConfig(), "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("marshal default asset config: %w", err)
+	}
+	return append(data, '\n'), nil
 }
 
 func GetConfigDir() (string, error) {
@@ -79,14 +87,17 @@ func GetConfigPath() (string, error) {
 	return filepath.Join(dir, "assets.json"), nil
 }
 
+func resolveConfigPath(path string) (string, error) {
+	if path != "" {
+		return path, nil
+	}
+	return GetConfigPath()
+}
+
 func LoadConfig(path string) (*Config, error) {
-	configPath := path
-	if configPath == "" {
-		resolved, err := GetConfigPath()
-		if err != nil {
-			return nil, err
-		}
-		configPath = resolved
+	configPath, err := resolveConfigPath(path)
+	if err != nil {
+		return nil, err
 	}
 
 	cfg := DefaultConfig()
@@ -122,7 +133,11 @@ func LoadConfig(path string) (*Config, error) {
 		}
 		cfg.Presets = map[string]Preset{}
 		for name, presetRaw := range presets {
-			preset, err := mergePreset(presetRaw, DefaultConfig().Presets["favicon"])
+			presetDefaults := Preset{Format: defaultFormat}
+			if name == "favicon" {
+				presetDefaults = defaultFaviconPreset()
+			}
+			preset, err := mergePreset(presetRaw, presetDefaults)
 			if err != nil {
 				return nil, fmt.Errorf("invalid preset %q in %s: %w", name, configPath, err)
 			}
@@ -134,7 +149,7 @@ func LoadConfig(path string) (*Config, error) {
 		}
 	}
 	if _, ok := cfg.Presets["favicon"]; !ok {
-		cfg.Presets["favicon"] = DefaultConfig().Presets["favicon"]
+		cfg.Presets["favicon"] = defaultFaviconPreset()
 	}
 	if err := validateConfig(cfg); err != nil {
 		return nil, fmt.Errorf("invalid configuration in %s: %w", configPath, err)
@@ -143,13 +158,9 @@ func LoadConfig(path string) (*Config, error) {
 }
 
 func InitConfig(path string, overwrite bool) error {
-	configPath := path
-	if configPath == "" {
-		resolved, err := GetConfigPath()
-		if err != nil {
-			return err
-		}
-		configPath = resolved
+	configPath, err := resolveConfigPath(path)
+	if err != nil {
+		return err
 	}
 
 	if _, err := os.Stat(configPath); err == nil {
@@ -160,10 +171,11 @@ func InitConfig(path string, overwrite bool) error {
 		return fmt.Errorf("check asset config at %s: %w", configPath, err)
 	}
 
-	if err := os.MkdirAll(filepath.Dir(configPath), 0o755); err != nil {
-		return fmt.Errorf("create config directory for %s: %w", configPath, err)
+	data, err := defaultAssetsConfigJSON()
+	if err != nil {
+		return err
 	}
-	return writeFileAtomically(configPath, []byte(defaultAssetsConfigJSON), overwrite)
+	return writeFileAtomically(configPath, data, overwrite)
 }
 
 func mergeDefaults(raw json.RawMessage, def Defaults) (Defaults, error) {
@@ -225,10 +237,10 @@ func validateConfig(cfg *Config) error {
 		return errors.New("config is nil")
 	}
 	if cfg.Defaults.OutputDir == "" {
-		cfg.Defaults.OutputDir = "generated"
+		cfg.Defaults.OutputDir = defaultOutputDir
 	}
 	if cfg.Defaults.Format == "" {
-		cfg.Defaults.Format = "png"
+		cfg.Defaults.Format = defaultFormat
 	}
 	cfg.Defaults.Format = strings.ToLower(cfg.Defaults.Format)
 	if !supportedFormats[cfg.Defaults.Format] {
@@ -238,7 +250,7 @@ func validateConfig(cfg *Config) error {
 		cfg.Presets = map[string]Preset{}
 	}
 	if _, ok := cfg.Presets["favicon"]; !ok {
-		cfg.Presets["favicon"] = DefaultConfig().Presets["favicon"]
+		cfg.Presets["favicon"] = defaultFaviconPreset()
 	}
 	for name, preset := range cfg.Presets {
 		validated, err := validatePreset(name, preset)
@@ -253,7 +265,7 @@ func validateConfig(cfg *Config) error {
 func validatePreset(name string, preset Preset) (Preset, error) {
 	if len(preset.Sizes) == 0 {
 		if name == "favicon" {
-			preset.Sizes = []int{16, 32, 48, 180, 192, 512}
+			preset.Sizes = append([]int(nil), defaultFaviconSizes...)
 		} else {
 			return Preset{}, fmt.Errorf("preset %q has no sizes", name)
 		}
@@ -264,7 +276,7 @@ func validatePreset(name string, preset Preset) (Preset, error) {
 		}
 	}
 	if preset.Format == "" {
-		preset.Format = "png"
+		preset.Format = defaultFormat
 	}
 	preset.Format = strings.ToLower(preset.Format)
 	if !supportedFormats[preset.Format] {
@@ -274,9 +286,6 @@ func validatePreset(name string, preset Preset) (Preset, error) {
 }
 
 func writeFileAtomically(path string, data []byte, overwrite bool) error {
-	if _, err := os.Stat(path); err == nil && !overwrite {
-		return fmt.Errorf("configuration already exists at %s; use --force to overwrite", path)
-	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create config directory for %s: %w", path, err)
