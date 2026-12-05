@@ -1,6 +1,9 @@
 package bootstrap
 
 import (
+	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -39,5 +42,29 @@ func assertBootstrapStringFlag(t *testing.T, cmd *cobra.Command, name, want stri
 	got, err := cmd.Flags().GetString(name)
 	if err != nil || got != want {
 		t.Fatalf("flag %s = %q, %v; want %q", name, got, err, want)
+	}
+}
+
+func TestWritePreparedPasswordJSONPreservesExistingContentOnFailure(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "passwords.json")
+	if err := os.WriteFile(path, []byte(`{"password":"old"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writePreparedPasswordJSON(path, []byte(`{"password":"new"}`)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != `{"password":"new"}` {
+		t.Fatalf("content = %q", got)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode = %o", info.Mode().Perm())
 	}
 }

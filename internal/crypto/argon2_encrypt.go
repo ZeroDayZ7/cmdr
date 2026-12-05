@@ -99,8 +99,8 @@ func DecryptFileArgon2(inputPath, password, outPath string) error {
 		return fmt.Errorf("decryption failed (invalid password or corrupted file): %w", err)
 	}
 
-	if err := os.WriteFile(outPath, plaintext, 0600); err != nil {
-		return fmt.Errorf("failed to write decrypted file: %w", err)
+	if err := writeDecryptedAtomic(outPath, plaintext); err != nil {
+		return err
 	}
 
 	return nil

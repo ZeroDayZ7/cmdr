@@ -68,13 +68,46 @@ func AnnotateFile(path string, cfg Config, commentGen func(relPath string, style
 }
 
 func AtomicWrite(path string, data []byte) error {
-	tmpPath := path + ".tmp." + fmt.Sprint(os.Getpid())
-	if err := os.WriteFile(tmpPath, data, 0644); err != nil {
-		return err
+	mode := os.FileMode(0644)
+	if info, err := os.Stat(path); err == nil {
+		mode = info.Mode().Perm()
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("stat destination file: %w", err)
 	}
-	if err := os.Rename(tmpPath, path); err != nil {
+
+	parent := filepath.Dir(path)
+	if err := os.MkdirAll(parent, 0700); err != nil {
+		return fmt.Errorf("create destination directory: %w", err)
+	}
+	tmp, err := os.CreateTemp(parent, ".cmdr-annotate-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create temporary file: %w", err)
+	}
+	tmpPath := tmp.Name()
+	cleanup := func() {
+		_ = tmp.Close()
 		_ = os.Remove(tmpPath)
-		return err
+	}
+
+	if err := tmp.Chmod(mode); err != nil {
+		cleanup()
+		return fmt.Errorf("set temporary permissions: %w", err)
+	}
+	if _, err := tmp.Write(data); err != nil {
+		cleanup()
+		return fmt.Errorf("write temporary file: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		cleanup()
+		return fmt.Errorf("sync temporary file: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		cleanup()
+		return fmt.Errorf("close temporary file: %w", err)
+	}
+	if err := replaceAtomicFile(tmpPath, path); err != nil {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("publish file %s: %w", path, err)
 	}
 	return nil
 }
