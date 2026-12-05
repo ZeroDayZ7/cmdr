@@ -18,7 +18,6 @@ func NewCreateServiceCmd() *cobra.Command {
 		Short:   "Create a new microservice from template",
 		Long:    "Generates a new microservice folder based on a predefined template",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer resetCommandFlags(cmd)
 
 			if serviceName == "" {
 				if _, err := fmt.Fprint(cmd.OutOrStdout(), "Enter the name of the microservice: "); err != nil {
@@ -55,7 +54,6 @@ func NewCreateServiceCmd() *cobra.Command {
 	return cmd
 }
 
-// resetCommandFlags resets the flags of the command to their default values.
 // copyDir recursively copies a directory from src to dest.
 func copyDir(src string, dest string) error {
 	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {

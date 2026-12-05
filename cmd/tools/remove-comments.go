@@ -24,7 +24,6 @@ func NewRemoveCommentsCmd() *cobra.Command {
 		Aliases: []string{"rmc", "clean-comments"},
 		Short:   "Remove comments based on project profile",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer resetCommandFlags(cmd)
 			return runRemoveComments(options)
 		},
 	}
@@ -111,7 +110,7 @@ func removeCommentsFromDir(directory string) error {
 			ext := filepath.Ext(name)
 			if isSupportedExtension(ext) {
 				if err := removeCommentsFromFile(path); err != nil {
-					fmt.Fprintf(os.Stderr, "Warning: could not clean %s: %v\n", path, err)
+					return fmt.Errorf("could not clean %s: %w", path, err)
 				}
 			}
 		}
@@ -125,5 +124,4 @@ func isSupportedExtension(ext string) bool {
 	return slices.Contains(supported, ext)
 }
 
-// #region resetCommandFlags
 // #endregion

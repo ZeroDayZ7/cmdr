@@ -3,6 +3,7 @@ package tools
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,7 +29,6 @@ func NewFilesCombineCmd() *cobra.Command {
 		Aliases: []string{"fc", "combine-files"},
 		Short:   "Combine contents of files based on detected project profile",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer resetCommandFlags(cmd)
 			return runFilesCombine(cmd, options)
 		},
 	}
@@ -79,7 +79,9 @@ func runFilesCombine(cmd *cobra.Command, options filesCombineOptions) error {
 
 		// Sprawdzamy czy katalog w ogóle istnieje, żeby nie wywalić się w połowie zapisu
 		if _, err := os.Stat(targetClean); os.IsNotExist(err) {
-			fmt.Fprintf(os.Stderr, "Warning: Target directory does not exist: %s\n", targetClean)
+			if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "Warning: Target directory does not exist: %s\n", targetClean); err != nil {
+				return err
+			}
 			continue
 		}
 
@@ -105,7 +107,7 @@ func runFilesCombine(cmd *cobra.Command, options filesCombineOptions) error {
 
 			// Przekazujemy 'path' zamiast 'name' do nagłówka pliku,
 			// aby w pliku wynikowym było widać pełną ścieżkę (np. internal/profiles/file.go)
-			return writeFileContent(writer, path, path)
+			return writeFileContent(writer, path, path, cmd.ErrOrStderr())
 		})
 
 		if err != nil {
@@ -185,10 +187,12 @@ func isAllowed(ext, name string, allowedExts []string, p *profiles.Profile) bool
 }
 
 // #region writeFileContent
-func writeFileContent(w *bufio.Writer, path, headerName string) error {
+func writeFileContent(w *bufio.Writer, path, headerName string, stderr io.Writer) error {
 	content, err := os.ReadFile(path)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: could not read file %s: %v\n", path, err)
+		if _, writeErr := fmt.Fprintf(stderr, "Warning: could not read file %s: %v\n", path, err); writeErr != nil {
+			return fmt.Errorf("write read-file warning: %w", writeErr)
+		}
 		return nil
 	}
 
@@ -206,5 +210,3 @@ func writeFileContent(w *bufio.Writer, path, headerName string) error {
 
 	return nil
 }
-
-// #region resetCommandFlags

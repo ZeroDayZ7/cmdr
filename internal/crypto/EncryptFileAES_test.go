@@ -172,3 +172,121 @@ func TestEncryptFileAESSafelyReplacesExistingPair(t *testing.T) {
 		}
 	}
 }
+
+func TestEncryptFileAESUsesIndependentKeySidecars(t *testing.T) {
+	root := t.TempDir()
+	outDir := filepath.Join(root, "encrypted")
+	if err := os.MkdirAll(outDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	firstSource := filepath.Join(root, "first.txt")
+	secondSource := filepath.Join(root, "second.txt")
+	if err := os.WriteFile(firstSource, []byte("first"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(secondSource, []byte("second"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	firstKey := make([]byte, 32)
+	for i := range firstKey {
+		firstKey[i] = 1
+	}
+	secondKey := make([]byte, 32)
+	for i := range secondKey {
+		secondKey[i] = 2
+	}
+
+	firstEnc, _, err := EncryptFileAES(firstSource, firstKey, outDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondEnc, _, err := EncryptFileAES(secondSource, secondKey, outDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	firstSidecar, err := ReadCipherKey(firstEnc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondSidecar, err := ReadCipherKey(secondEnc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(firstSidecar) != string(firstKey) {
+		t.Fatal("first sidecar returned a different key")
+	}
+	if string(secondSidecar) != string(secondKey) {
+		t.Fatal("second sidecar returned a different key")
+	}
+
+	if err := DecryptFileAES(firstEnc, firstSidecar, filepath.Join(root, "first.dec")); err != nil {
+		t.Fatal(err)
+	}
+	if err := DecryptFileAES(secondEnc, secondSidecar, filepath.Join(root, "second.dec")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPublishEncryptedPairRejectsNonRegularDestination(t *testing.T) {
+	root := t.TempDir()
+	cipherTemp := filepath.Join(root, "cipher.tmp")
+	keyTemp := filepath.Join(root, "key.tmp")
+	encPath := filepath.Join(root, "cipher.enc")
+	keyPath := filepath.Join(root, "key.txt")
+	if err := os.WriteFile(cipherTemp, []byte("cipher"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyTemp, []byte("key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(encPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := publishEncryptedPair(cipherTemp, keyTemp, encPath, keyPath); err == nil {
+		t.Fatal("publishEncryptedPair should reject a directory destination")
+	}
+	for _, temp := range []string{cipherTemp, keyTemp} {
+		if _, err := os.Stat(temp); !os.IsNotExist(err) {
+			t.Fatalf("temporary file was not cleaned: %s", temp)
+		}
+	}
+}
+
+func TestReadCipherKeyPrefersSidecarOverLegacyKey(t *testing.T) {
+	root := t.TempDir()
+	ciphertextPath := filepath.Join(root, "secret.txt.enc")
+	sidecarKey := make([]byte, 32)
+	legacyKey := make([]byte, 32)
+	for i := range sidecarKey {
+		sidecarKey[i] = byte(i)
+		legacyKey[i] = 9
+	}
+	if err := os.WriteFile(CipherKeySidecarPath(ciphertextPath), []byte(hex.EncodeToString(sidecarKey)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "key.txt"), []byte(hex.EncodeToString(legacyKey)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := ReadCipherKey(ciphertextPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(sidecarKey) {
+		t.Fatal("ReadCipherKey did not prefer the ciphertext sidecar")
+	}
+
+	if err := os.Remove(CipherKeySidecarPath(ciphertextPath)); err != nil {
+		t.Fatal(err)
+	}
+	got, err = ReadCipherKey(ciphertextPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(legacyKey) {
+		t.Fatal("ReadCipherKey did not fall back to legacy key.txt")
+	}
+}

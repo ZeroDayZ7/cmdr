@@ -23,7 +23,6 @@ func newRandomCmd() *cobra.Command {
 		Aliases: []string{"rand", "r"},
 		Short:   "Generate random data: strings, passwords, AES keys, numbers",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer resetCommandFlags(cmd)
 
 			switch options.typeName {
 			case "string", "s":

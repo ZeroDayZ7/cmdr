@@ -22,7 +22,6 @@ func newPassDecryptCmd() *cobra.Command {
 		Aliases: []string{"pd"},
 		Short:   "Decrypt a file encrypted with Argon2id",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer resetCommandFlags(cmd)
 
 			if options.file == "" {
 				return fmt.Errorf("please provide a file to decrypt (--file / -f)")

@@ -24,7 +24,6 @@ func newDecryptCmd() *cobra.Command {
 		Aliases: []string{"dec"},
 		Short:   "Decrypt a file or folder (AES)",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer resetCommandFlags(cmd)
 
 			if options.file == "" && options.dir == "" {
 				return fmt.Errorf("please provide --file or --dir")
@@ -36,13 +35,22 @@ func newDecryptCmd() *cobra.Command {
 			if err := os.MkdirAll(outFolder, 0700); err != nil {
 				return fmt.Errorf("failed to create output folder: %w", err)
 			}
-			if options.key == "" {
-				return fmt.Errorf("please provide AES key with --key")
-			}
-
-			key, err := hex.DecodeString(options.key)
-			if err != nil {
-				return fmt.Errorf("failed to decode AES key: %w", err)
+			var key []byte
+			var err error
+			if options.key != "" {
+				key, err = hex.DecodeString(options.key)
+				if err != nil {
+					return fmt.Errorf("failed to decode AES key: %w", err)
+				}
+			} else {
+				ciphertextPath := options.file
+				if ciphertextPath == "" {
+					ciphertextPath = options.dir
+				}
+				key, err = crypto.ReadCipherKey(ciphertextPath)
+				if err != nil {
+					return fmt.Errorf("please provide AES key with --key or use an existing key sidecar/key.txt")
+				}
 			}
 
 			if options.file != "" {

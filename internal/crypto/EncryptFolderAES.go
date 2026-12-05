@@ -85,12 +85,20 @@ func EncryptFolderAES(folderPath string, key []byte, outDir string) (encPathResu
 	if err != nil {
 		return "", "", fmt.Errorf("prepare encrypted folder: %w", err)
 	}
-	keyTemp, err := prepareKeyFile(keyPath, key)
+	sidecarTemp, err := prepareKeyFile(CipherKeySidecarPath(encPath), key)
 	if err != nil {
 		_ = os.Remove(cipherTemp)
-		return "", "", fmt.Errorf("prepare AES key: %w", err)
+		return "", "", fmt.Errorf("prepare AES key sidecar: %w", err)
 	}
-	if err := publishEncryptedPair(cipherTemp, keyTemp, encPath, keyPath); err != nil {
+	if err := publishEncryptedPair(cipherTemp, sidecarTemp, encPath, CipherKeySidecarPath(encPath)); err != nil {
+		return "", "", err
+	}
+
+	legacyKeyTemp, err := prepareKeyFile(keyPath, key)
+	if err != nil {
+		return "", "", fmt.Errorf("prepare legacy AES key: %w", err)
+	}
+	if err := publishSingleFile(legacyKeyTemp, keyPath); err != nil {
 		return "", "", err
 	}
 

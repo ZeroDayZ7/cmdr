@@ -27,7 +27,6 @@ Generate an RSA private/public key pair and save it in a folder.
 Defaults to creating a 'keys' folder in the current directory.
 Supported types: rsa (2048, 3072, or 4096 bits).`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer resetCommandFlags(cmd)
 
 			outDir := options.outDir
 			if outDir == "" {

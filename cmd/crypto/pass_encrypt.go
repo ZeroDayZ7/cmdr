@@ -26,7 +26,6 @@ Encrypts a single file using a user-provided password.
 Derives a 256-bit key using Argon2id and seals the file with AES-GCM.
 `,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer resetCommandFlags(cmd)
 
 			if options.file == "" {
 				return fmt.Errorf("please provide a file to encrypt (--file / -f)")

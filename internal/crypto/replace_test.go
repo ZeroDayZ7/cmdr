@@ -29,3 +29,5 @@ func TestReplaceEncryptedFileReplacesExistingOnWindows(t *testing.T) {
 		t.Fatalf("replacement = %q, want new", got)
 	}
 }
+
+// Windows replacement behavior is covered by this build-tagged test.

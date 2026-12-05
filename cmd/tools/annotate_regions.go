@@ -25,7 +25,6 @@ func NewAnnotateRegionsCmd() *cobra.Command {
 		Aliases: []string{"reg", "ann"},
 		Short:   "Wraps functions with #region tags",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer resetCommandFlags(cmd)
 
 			// 1. Ładowanie konfiguracji profilów
 			profilesConfig, err := profiles.LoadConfig()

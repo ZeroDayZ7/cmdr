@@ -26,15 +26,23 @@ func EncryptFileAES(inputPath string, key []byte, outDir string) (string, string
 		return "", "", fmt.Errorf("prepare encrypted file: %w", err)
 	}
 
-	keyTemp, err := prepareKeyFile(keyPath, key)
+	sidecarTemp, err := prepareKeyFile(CipherKeySidecarPath(encPath), key)
 	if err != nil {
 		_ = os.Remove(cipherTemp)
-		return "", "", fmt.Errorf("prepare AES key: %w", err)
+		return "", "", fmt.Errorf("prepare AES key sidecar: %w", err)
 	}
-
-	if err := publishEncryptedPair(cipherTemp, keyTemp, encPath, keyPath); err != nil {
+	if err := publishEncryptedPair(cipherTemp, sidecarTemp, encPath, CipherKeySidecarPath(encPath)); err != nil {
 		return "", "", err
 	}
+
+	legacyKeyTemp, err := prepareKeyFile(keyPath, key)
+	if err != nil {
+		return "", "", fmt.Errorf("prepare legacy AES key: %w", err)
+	}
+	if err := publishSingleFile(legacyKeyTemp, keyPath); err != nil {
+		return "", "", err
+	}
+
 	return encPath, keyPath, nil
 }
 
@@ -243,4 +251,47 @@ func restoreBackup(path, backup string) error {
 		return err
 	}
 	return nil
+}
+
+func CipherKeySidecarPath(ciphertextPath string) string {
+	return ciphertextPath + ".key"
+}
+
+func publishSingleFile(tempPath, destination string) error {
+	backup, hadOld, err := backupExistingFile(destination)
+	if err != nil {
+		_ = os.Remove(tempPath)
+		return fmt.Errorf("prepare existing file backup: %w", err)
+	}
+	if err := replaceEncryptedFile(tempPath, destination); err != nil {
+		rollbackErr := restoreBackupIfPresent(destination, backup, hadOld)
+		if rollbackErr != nil {
+			return errors.Join(fmt.Errorf("publish file %s: %w", destination, err), fmt.Errorf("rollback file: %w", rollbackErr))
+		}
+		return fmt.Errorf("publish file %s: %w", destination, err)
+	}
+	if hadOld {
+		_ = os.Remove(backup)
+	}
+	return nil
+}
+
+func ReadCipherKey(ciphertextPath string) ([]byte, error) {
+	keyData, err := os.ReadFile(CipherKeySidecarPath(ciphertextPath))
+	if err == nil {
+		return decodeKeyData(keyData)
+	}
+	keyData, err = os.ReadFile(filepath.Join(filepath.Dir(ciphertextPath), "key.txt"))
+	if err != nil {
+		return nil, err
+	}
+	return decodeKeyData(keyData)
+}
+
+func decodeKeyData(keyData []byte) ([]byte, error) {
+	key, err := hex.DecodeString(string(keyData))
+	if err != nil {
+		return nil, fmt.Errorf("decode AES key: %w", err)
+	}
+	return key, nil
 }

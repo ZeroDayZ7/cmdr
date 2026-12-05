@@ -22,7 +22,6 @@ func NewPreparePasswordCmd() *cobra.Command {
 		Aliases: []string{"prep-pass", "pp"},
 		Short:   "Skanuje plik JSON i zastępuje pola 'password' wygenerowanymi hasłami",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer resetCommandFlags(cmd)
 
 			if options.jsonFilePath == "" {
 				return fmt.Errorf("podaj ścieżkę do pliku JSON za pomocą flagi -f / --file")
@@ -109,5 +108,3 @@ func processJSONNode(node any, length int) (any, error) {
 		return node, nil
 	}
 }
-
-// resetCommandFlags resets the flags of the command to their default values

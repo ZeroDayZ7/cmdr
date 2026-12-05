@@ -28,7 +28,6 @@ Encrypted file and AES key are saved in the output folder.
 If no key is provided, a random AES key is generated.
 `,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			defer resetCommandFlags(cmd)
 
 			if options.file == "" && options.dir == "" {
 				return fmt.Errorf("please provide --file or --dir")

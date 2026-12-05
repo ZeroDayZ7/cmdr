@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/pflag"
 )
 
 func TestEncryptCommandInstancesHaveIndependentFlagState(t *testing.T) {
@@ -70,31 +69,23 @@ func TestRandomCommandInstancesDoNotShareLength(t *testing.T) {
 	assertFlagInt(t, second, "length", 16)
 }
 
-func TestEncryptCommandRepeatedExecutionDoesNotReuseFlags(t *testing.T) {
-	cmd := newEncryptCmd()
-	if err := cmd.Flags().Set("file", "first.txt"); err != nil {
+func TestEncryptCommandRepeatedInstancesDoNotReuseFlags(t *testing.T) {
+	first := newEncryptCmd()
+	if err := first.Flags().Set("file", "first.txt"); err != nil {
 		t.Fatal(err)
 	}
-	assertStringFlag(t, cmd, "file", "first.txt")
+	assertStringFlag(t, first, "file", "first.txt")
 
-	resetCryptoFlagsForTest(cmd)
-	assertStringFlag(t, cmd, "file", "")
-
-	shorthand := cmd.Flags().Lookup("file")
-	if shorthand == nil || shorthand.Shorthand != "f" {
+	second := newEncryptCmd()
+	assertStringFlag(t, second, "file", "")
+	fileFlag := second.Flags().Lookup("file")
+	if fileFlag == nil || fileFlag.Shorthand != "f" {
 		t.Fatal("encrypt -f shorthand was removed")
 	}
-	if err := cmd.Flags().Set("file", "second.txt"); err != nil {
+	if err := second.Flags().Set("file", "second.txt"); err != nil {
 		t.Fatal(err)
 	}
-	assertStringFlag(t, cmd, "file", "second.txt")
-}
-
-func resetCryptoFlagsForTest(cmd *cobra.Command) {
-	cmd.Flags().VisitAll(func(flag *pflag.Flag) {
-		_ = flag.Value.Set(flag.DefValue)
-		flag.Changed = false
-	})
+	assertStringFlag(t, second, "file", "second.txt")
 }
 
 func assertStringFlag(t *testing.T, cmd *cobra.Command, name, want string) {
