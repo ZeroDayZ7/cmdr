@@ -2,7 +2,6 @@ package crypto
 
 import (
 	"archive/zip"
-	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -11,26 +10,27 @@ import (
 
 // EncryptFolderAES tworzy zip folderu i szyfruje go AES
 func EncryptFolderAES(folderPath string, key []byte, outDir string) (encPathResult, keyPathResult string, retErr error) {
-	// Nazwa pliku wyjściowego .zip.enc
-	folderName := filepath.Base(folderPath)
+	folderName := filepath.Base(filepath.Clean(folderPath))
 	encPath := filepath.Join(outDir, folderName+".zip.enc")
 	keyPath := filepath.Join(outDir, "key.txt")
 
-	// Tworzymy folder wyjściowy jeśli nie istnieje
 	if err := os.MkdirAll(outDir, 0700); err != nil {
 		return "", "", fmt.Errorf("failed to create output folder: %w", err)
 	}
 
-	// Zapisz klucz AES do key.txt
-	if err := os.WriteFile(keyPath, []byte(fmt.Sprintf("%x", key)), 0600); err != nil {
-		return "", "", fmt.Errorf("failed to write AES key: %w", err)
+	tmpZip, err := os.CreateTemp(outDir, ".cmdr-folder-*.tmpzip")
+	if err != nil {
+		return "", "", fmt.Errorf("failed to create temporary zip: %w", err)
 	}
+	tmpZipPath := tmpZip.Name()
+	defer func() {
+		if err := os.Remove(tmpZipPath); err != nil && !os.IsNotExist(err) && retErr == nil {
+			retErr = fmt.Errorf("remove temporary zip: %w", err)
+		}
+	}()
 
-	// Tworzymy zip w pamięci
-	buf := new(bytes.Buffer)
-	zipWriter := zip.NewWriter(buf)
-
-	err := filepath.Walk(folderPath, func(path string, info os.FileInfo, err error) error {
+	zipWriter := zip.NewWriter(tmpZip)
+	walkErr := filepath.Walk(folderPath, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
@@ -43,7 +43,7 @@ func EncryptFolderAES(folderPath string, key []byte, outDir string) (encPathResu
 			return err
 		}
 
-		fw, err := zipWriter.Create(relPath)
+		entry, err := zipWriter.Create(relPath)
 		if err != nil {
 			return err
 		}
@@ -52,37 +52,46 @@ func EncryptFolderAES(folderPath string, key []byte, outDir string) (encPathResu
 		if err != nil {
 			return err
 		}
-		defer func() {
-			if err := inFile.Close(); err != nil && retErr == nil {
-				retErr = fmt.Errorf("close input file: %w", err)
-			}
-		}()
 
-		_, err = io.Copy(fw, inFile)
-		return err
+		_, copyErr := io.Copy(entry, inFile)
+		closeErr := inFile.Close()
+		if copyErr != nil {
+			return copyErr
+		}
+		if closeErr != nil {
+			return fmt.Errorf("close input file: %w", closeErr)
+		}
+		return nil
 	})
-	if err != nil {
-		return "", "", fmt.Errorf("failed to create zip: %w", err)
+	if walkErr != nil {
+		_ = zipWriter.Close()
+		_ = tmpZip.Close()
+		return "", "", fmt.Errorf("failed to create zip: %w", walkErr)
 	}
 
 	if err := zipWriter.Close(); err != nil {
+		_ = tmpZip.Close()
 		return "", "", fmt.Errorf("failed to close zip: %w", err)
 	}
-
-	// Zapisz zip do pliku tymczasowego
-	tmpZip := filepath.Join(outDir, folderName+".tmpzip")
-	if err := os.WriteFile(tmpZip, buf.Bytes(), 0600); err != nil {
-		return "", "", fmt.Errorf("failed to write temp zip: %w", err)
+	if err := tmpZip.Sync(); err != nil {
+		_ = tmpZip.Close()
+		return "", "", fmt.Errorf("failed to sync temporary zip: %w", err)
 	}
-	defer func() {
-		if err := os.Remove(tmpZip); err != nil && !os.IsNotExist(err) && retErr == nil {
-			retErr = fmt.Errorf("remove temporary zip: %w", err)
-		}
-	}()
+	if err := tmpZip.Close(); err != nil {
+		return "", "", fmt.Errorf("failed to close temporary zip: %w", err)
+	}
 
-	// Szyfrujemy zip
-	if _, _, err := EncryptFileAES(tmpZip, key, outDir); err != nil {
-		return "", "", fmt.Errorf("failed to encrypt zip: %w", err)
+	cipherTemp, err := prepareEncryptedFile(tmpZipPath, key, encPath)
+	if err != nil {
+		return "", "", fmt.Errorf("prepare encrypted folder: %w", err)
+	}
+	keyTemp, err := prepareKeyFile(keyPath, key)
+	if err != nil {
+		_ = os.Remove(cipherTemp)
+		return "", "", fmt.Errorf("prepare AES key: %w", err)
+	}
+	if err := publishEncryptedPair(cipherTemp, keyTemp, encPath, keyPath); err != nil {
+		return "", "", err
 	}
 
 	return encPath, keyPath, nil

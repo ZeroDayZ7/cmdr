@@ -11,20 +11,22 @@ import (
 	"github.com/zerodayz7/cmdr/internal/profiles"
 )
 
-var (
-	regDir     string
-	regFile    string
-	regProfile string
-	regDryRun  bool
-	regVerbose bool
-)
-
 func NewAnnotateRegionsCmd() *cobra.Command {
+	var (
+		regDir     string
+		regFile    string
+		regProfile string
+		regDryRun  bool
+		regVerbose bool
+	)
+
 	cmd := &cobra.Command{
 		Use:     "annotate-regions",
 		Aliases: []string{"reg", "ann"},
 		Short:   "Wraps functions with #region tags",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			defer resetCommandFlags(cmd)
+
 			// 1. Ładowanie konfiguracji profilów
 			profilesConfig, err := profiles.LoadConfig()
 			if err != nil {

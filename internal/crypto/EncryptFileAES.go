@@ -5,6 +5,7 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -20,35 +21,222 @@ func EncryptFileAES(inputPath string, key []byte, outDir string) (string, string
 	encPath := filepath.Join(outDir, fileName+".enc")
 	keyPath := filepath.Join(outDir, "key.txt")
 
-	if err := os.WriteFile(keyPath, []byte(hex.EncodeToString(key)), 0600); err != nil {
-		return "", "", fmt.Errorf("failed to write key: %w", err)
+	cipherTemp, err := prepareEncryptedFile(inputPath, key, encPath)
+	if err != nil {
+		return "", "", fmt.Errorf("prepare encrypted file: %w", err)
 	}
 
+	keyTemp, err := prepareKeyFile(keyPath, key)
+	if err != nil {
+		_ = os.Remove(cipherTemp)
+		return "", "", fmt.Errorf("prepare AES key: %w", err)
+	}
+
+	if err := publishEncryptedPair(cipherTemp, keyTemp, encPath, keyPath); err != nil {
+		return "", "", err
+	}
+	return encPath, keyPath, nil
+}
+
+func prepareEncryptedFile(inputPath string, key []byte, encPath string) (tempPath string, retErr error) {
 	plainData, err := os.ReadFile(inputPath)
 	if err != nil {
-		return "", "", fmt.Errorf("failed to read input file: %w", err)
+		return "", fmt.Errorf("read input file: %w", err)
 	}
 
 	block, err := aes.NewCipher(key)
 	if err != nil {
-		return "", "", fmt.Errorf("failed to create cipher: %w", err)
+		return "", fmt.Errorf("create cipher: %w", err)
 	}
-
 	aead, err := cipher.NewGCM(block)
 	if err != nil {
-		return "", "", fmt.Errorf("failed to create AEAD: %w", err)
+		return "", fmt.Errorf("create AEAD: %w", err)
 	}
 
 	nonce := make([]byte, aead.NonceSize())
 	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
-		return "", "", fmt.Errorf("failed to generate nonce: %w", err)
+		return "", fmt.Errorf("generate nonce: %w", err)
 	}
-
 	ciphertext := aead.Seal(nonce, nonce, plainData, nil)
 
-	if err := os.WriteFile(encPath, ciphertext, 0600); err != nil {
-		return "", "", fmt.Errorf("failed to write encrypted file: %w", err)
+	tempFile, err := os.CreateTemp(filepath.Dir(encPath), ".cmdr-aes-*.tmp")
+	if err != nil {
+		return "", fmt.Errorf("create temporary ciphertext file: %w", err)
+	}
+	tempPath = tempFile.Name()
+	cleanup := func() {
+		_ = tempFile.Close()
+		_ = os.Remove(tempPath)
+	}
+	defer func() {
+		if retErr != nil {
+			cleanup()
+		}
+	}()
+
+	if err := tempFile.Chmod(0o600); err != nil {
+		return "", fmt.Errorf("set temporary ciphertext permissions: %w", err)
+	}
+	if _, err := tempFile.Write(ciphertext); err != nil {
+		return "", fmt.Errorf("write temporary ciphertext: %w", err)
+	}
+	if err := tempFile.Sync(); err != nil {
+		return "", fmt.Errorf("sync temporary ciphertext: %w", err)
+	}
+	if err := tempFile.Close(); err != nil {
+		return "", fmt.Errorf("close temporary ciphertext: %w", err)
+	}
+	return tempPath, nil
+}
+
+func prepareKeyFile(keyPath string, key []byte) (tempPath string, retErr error) {
+	tempFile, err := os.CreateTemp(filepath.Dir(keyPath), ".cmdr-key-*.tmp")
+	if err != nil {
+		return "", fmt.Errorf("create temporary key file: %w", err)
+	}
+	tempPath = tempFile.Name()
+	defer func() {
+		if retErr != nil {
+			_ = tempFile.Close()
+			_ = os.Remove(tempPath)
+		}
+	}()
+
+	if err := tempFile.Chmod(0o600); err != nil {
+		return "", fmt.Errorf("set temporary key permissions: %w", err)
+	}
+	if _, err := tempFile.Write([]byte(hex.EncodeToString(key))); err != nil {
+		return "", fmt.Errorf("write temporary key: %w", err)
+	}
+	if err := tempFile.Sync(); err != nil {
+		return "", fmt.Errorf("sync temporary key: %w", err)
+	}
+	if err := tempFile.Close(); err != nil {
+		return "", fmt.Errorf("close temporary key: %w", err)
+	}
+	return tempPath, nil
+}
+
+func publishEncryptedPair(cipherTemp, keyTemp, encPath, keyPath string) error {
+	cipherBackup, cipherHadOld, err := backupExistingFile(encPath)
+	if err != nil {
+		_ = os.Remove(cipherTemp)
+		_ = os.Remove(keyTemp)
+		return fmt.Errorf("prepare existing ciphertext backup: %w", err)
+	}
+	keyBackup, keyHadOld, err := backupExistingFile(keyPath)
+	if err != nil {
+		if cipherHadOld {
+			if rollbackErr := restoreBackup(encPath, cipherBackup); rollbackErr != nil {
+				_ = os.Remove(cipherTemp)
+				_ = os.Remove(keyTemp)
+				return errors.Join(fmt.Errorf("prepare existing key backup: %w", err), fmt.Errorf("restore previous ciphertext: %w", rollbackErr))
+			}
+		}
+		_ = os.Remove(cipherTemp)
+		_ = os.Remove(keyTemp)
+		return fmt.Errorf("prepare existing key backup: %w", err)
 	}
 
-	return encPath, keyPath, nil
+	cleanupPairTemps := func() {
+		_ = os.Remove(cipherTemp)
+		_ = os.Remove(keyTemp)
+		if cipherHadOld {
+			_ = os.Remove(cipherBackup)
+		}
+		if keyHadOld {
+			_ = os.Remove(keyBackup)
+		}
+	}
+
+	if err := replaceEncryptedFile(cipherTemp, encPath); err != nil {
+		rollbackErr := errors.Join(
+			restoreBackupIfPresent(encPath, cipherBackup, cipherHadOld),
+			restoreBackupIfPresent(keyPath, keyBackup, keyHadOld),
+		)
+		_ = os.Remove(keyTemp)
+		if rollbackErr != nil {
+			return errors.Join(fmt.Errorf("publish ciphertext %s: %w", encPath, err), fmt.Errorf("rollback encrypted pair: %w", rollbackErr))
+		}
+		return fmt.Errorf("publish ciphertext %s: %w", encPath, err)
+	}
+
+	if err := replaceEncryptedFile(keyTemp, keyPath); err != nil {
+		rollbackErr := errors.Join(
+			restoreBackupIfPresent(encPath, cipherBackup, cipherHadOld),
+			restoreBackupIfPresent(keyPath, keyBackup, keyHadOld),
+		)
+		if rollbackErr != nil {
+			return errors.Join(fmt.Errorf("publish AES key %s: %w", keyPath, err), fmt.Errorf("rollback encrypted pair: %w", rollbackErr))
+		}
+		return fmt.Errorf("publish AES key %s: %w", keyPath, err)
+	}
+
+	cleanupPairTemps()
+	return nil
+}
+
+func backupExistingFile(path string) (backup string, existed bool, err error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	if !info.Mode().IsRegular() {
+		return "", false, fmt.Errorf("existing destination is not a regular file")
+	}
+
+	source, err := os.Open(path)
+	if err != nil {
+		return "", false, err
+	}
+
+	backupFile, err := os.CreateTemp(filepath.Dir(path), ".cmdr-backup-*.tmp")
+	if err != nil {
+		return "", false, err
+	}
+	backup = backupFile.Name()
+	if err := backupFile.Chmod(0o600); err != nil {
+		_ = backupFile.Close()
+		_ = os.Remove(backup)
+		return "", false, err
+	}
+	if _, err := io.Copy(backupFile, source); err != nil {
+		_ = backupFile.Close()
+		_ = os.Remove(backup)
+		return "", false, err
+	}
+	if err := backupFile.Sync(); err != nil {
+		_ = backupFile.Close()
+		_ = os.Remove(backup)
+		return "", false, err
+	}
+	if err := backupFile.Close(); err != nil {
+		_ = os.Remove(backup)
+		return "", false, err
+	}
+	if err := source.Close(); err != nil {
+		_ = os.Remove(backup)
+		return "", false, err
+	}
+	return backup, true, nil
+}
+
+func restoreBackupIfPresent(path, backup string, existed bool) error {
+	if !existed {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	return restoreBackup(path, backup)
+}
+
+func restoreBackup(path, backup string) error {
+	if err := replaceEncryptedFile(backup, path); err != nil {
+		return err
+	}
+	return nil
 }

@@ -10,23 +10,26 @@ import (
 	"github.com/zerodayz7/cmdr/internal/crypto"
 )
 
-var (
+type preparePasswordOptions struct {
 	jsonFilePath string
 	passLength   int
-)
+}
 
 func NewPreparePasswordCmd() *cobra.Command {
+	options := preparePasswordOptions{}
 	cmd := &cobra.Command{
 		Use:     "prepare-password",
 		Aliases: []string{"prep-pass", "pp"},
 		Short:   "Skanuje plik JSON i zastępuje pola 'password' wygenerowanymi hasłami",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if jsonFilePath == "" {
+			defer resetCommandFlags(cmd)
+
+			if options.jsonFilePath == "" {
 				return fmt.Errorf("podaj ścieżkę do pliku JSON za pomocą flagi -f / --file")
 			}
 
 			// 1. Odczyt pliku
-			data, err := os.ReadFile(jsonFilePath)
+			data, err := os.ReadFile(options.jsonFilePath)
 			if err != nil {
 				return fmt.Errorf("błąd odczytu pliku: %w", err)
 			}
@@ -38,7 +41,7 @@ func NewPreparePasswordCmd() *cobra.Command {
 			}
 
 			// 3. Rekursywne zastępowanie wartości w JSON
-			modified, err := processJSONNode(content, passLength)
+			modified, err := processJSONNode(content, options.passLength)
 			if err != nil {
 				return fmt.Errorf("błąd podczas przetwarzania pól: %w", err)
 			}
@@ -54,17 +57,19 @@ func NewPreparePasswordCmd() *cobra.Command {
 			}
 
 			// 5. Zapis zmodyfikowanego pliku
-			if err := os.WriteFile(jsonFilePath, buf.Bytes(), 0644); err != nil {
+			if err := os.WriteFile(options.jsonFilePath, buf.Bytes(), 0644); err != nil {
 				return fmt.Errorf("błąd zapisu pliku: %w", err)
 			}
 
-			fmt.Printf("✅ Pomyślnie przetworzono plik: %s\n", jsonFilePath)
+			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "✅ Pomyślnie przetworzono plik: %s\n", options.jsonFilePath); err != nil {
+				return fmt.Errorf("write password preparation status: %w", err)
+			}
 			return nil
 		},
 	}
 
-	cmd.Flags().StringVarP(&jsonFilePath, "file", "f", "", "Ścieżka do pliku JSON (wymagane)")
-	cmd.Flags().IntVarP(&passLength, "length", "l", 16, "Długość generowanego hasła")
+	cmd.Flags().StringVarP(&options.jsonFilePath, "file", "f", "", "Ścieżka do pliku JSON (wymagane)")
+	cmd.Flags().IntVarP(&options.passLength, "length", "l", 16, "Długość generowanego hasła")
 
 	return cmd
 }
@@ -104,3 +109,5 @@ func processJSONNode(node any, length int) (any, error) {
 		return node, nil
 	}
 }
+
+// resetCommandFlags resets the flags of the command to their default values

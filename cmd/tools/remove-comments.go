@@ -11,36 +11,39 @@ import (
 	"github.com/zerodayz7/cmdr/internal/profiles"
 )
 
-var (
-	removeFile string
-	removeDir  string
-)
+type removeCommentsOptions struct {
+	file string
+	dir  string
+}
 
 // #region NewRemoveCommentsCmd
 func NewRemoveCommentsCmd() *cobra.Command {
+	options := removeCommentsOptions{}
 	cmd := &cobra.Command{
 		Use:     "remove-comments",
 		Aliases: []string{"rmc", "clean-comments"},
 		Short:   "Remove comments based on project profile",
-		RunE:    runRemoveComments,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			defer resetCommandFlags(cmd)
+			return runRemoveComments(cmd, args, options)
+		},
 	}
 
-	cmd.Flags().StringVarP(&removeFile, "file", "f", "", "Path to specific file")
-	cmd.Flags().StringVarP(&removeDir, "directory", "d", "", "Path to directory")
+	cmd.Flags().StringVarP(&options.file, "file", "f", "", "Path to specific file")
+	cmd.Flags().StringVarP(&options.dir, "directory", "d", "", "Path to directory")
 	return cmd
 }
 
 // #region runRemoveComments
-func runRemoveComments(cmd *cobra.Command, args []string) error {
-	if removeFile != "" {
-		return removeCommentsFromFile(removeFile)
+func runRemoveComments(cmd *cobra.Command, args []string, options removeCommentsOptions) error {
+	if options.file != "" {
+		return removeCommentsFromFile(options.file)
 	}
 
-	targetDir := removeDir
+	targetDir := options.dir
 	if targetDir == "" {
 		targetDir = "."
 	}
-
 	return removeCommentsFromDir(targetDir)
 }
 
@@ -57,7 +60,6 @@ func removeCommentsFromFile(filePath string) error {
 		return fmt.Errorf("failed to write file %s: %w", filePath, err)
 	}
 
-	fmt.Printf("Cleaned: %s\n", filePath)
 	return nil
 }
 
@@ -86,7 +88,6 @@ func removeCommentsFromDir(directory string) error {
 	ignoredItems := cfg.Global.Ignore
 	if activeProfile != nil {
 		ignoredItems = append(ignoredItems, activeProfile.Ignore...)
-		fmt.Printf("Using profile: %s for comment removal\n", activeProfile.Name)
 	}
 
 	return filepath.Walk(directory, func(path string, info os.FileInfo, err error) error {
@@ -123,3 +124,6 @@ func isSupportedExtension(ext string) bool {
 	supported := []string{".go", ".dart", ".ts", ".js", ".tsx", ".jsx", ".c", ".cpp", ".java"}
 	return slices.Contains(supported, ext)
 }
+
+// #region resetCommandFlags
+// #endregion
