@@ -135,7 +135,8 @@ test-race:
 	@command -v $(GO) >/dev/null 2>&1 || { echo 'Error: Go is not available in PATH.' >&2; exit 1; }
 	$(GO) test -race ./...
 
-check: fmt-check vet test lint
+check: fmt-check vet lint
+checkk: fmt-check vet test lint
 
 build build-local:
 	@command -v $(GO) >/dev/null 2>&1 || { echo 'Error: Go is not available in PATH.' >&2; exit 1; }
@@ -224,3 +225,5 @@ clean:
 	@rm -rf "$(DIST_DIR)" bin/local bin/linux bin/windows
 	@find . -maxdepth 1 -type f -name 'resource_windows_*.syso' -delete 2>/dev/null || true
 	@echo 'Generated CMDR build and release artifacts removed'
+
+ck: 

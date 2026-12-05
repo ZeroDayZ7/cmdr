@@ -3,6 +3,8 @@ package assets
 import (
 	"fmt"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 	assetpdf "github.com/zerodayz7/cmdr/internal/assets/pdf"
@@ -112,11 +114,22 @@ func defaultIfEmpty(value, fallback string) string {
 }
 
 func titleCase(value string) string {
-	value = strings.ToLower(value)
+	value = strings.TrimSpace(value)
 	if value == "" {
 		return ""
 	}
-	return fmt.Sprintf("%c%s", value[0]-32, value[1:])
+
+	r, size := utf8.DecodeRuneInString(value)
+	upper := unicode.ToUpper(r)
+	if upper == r {
+		return value
+	}
+
+	var b strings.Builder
+	b.Grow(len(value))
+	b.WriteRune(upper)
+	b.WriteString(value[size:])
+	return b.String()
 }
 
 func formatBytes(value int64) string {
