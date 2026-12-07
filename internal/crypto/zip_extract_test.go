@@ -110,7 +110,7 @@ func TestSafeExtractZipRejectsEntryCountLimit(t *testing.T) {
 }
 
 func TestSafeExtractZipRejectsIndividualSizeLimit(t *testing.T) {
-	f := &zip.File{FileHeader: zip.FileHeader{Name: "large.bin", UncompressedSize64: uint64(maxZipFileBytes + 1), Method: zip.Store}}
+	f := &zip.File{Name: "large.bin", UncompressedSize64: uint64(maxZipFileBytes + 1), Method: zip.Store}
 	f.SetMode(0o600)
 	if err := validateZipEntry(t.TempDir(), f); err == nil {
 		t.Fatal("oversized entry metadata should not pass ZIP validation")

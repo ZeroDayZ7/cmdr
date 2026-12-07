@@ -48,7 +48,7 @@ func ParseReleaseTagForTest(tag string) string {
 
 func TestAssemblyIdentityNumericCore(t *testing.T) {
 	for _, full := range []string{"2.1.6", "2.1.6-rc.2"} {
-		core := strings.SplitN(full, "-", 2)[0]
+		core, _, _ := strings.Cut(full, "-")
 		parts := strings.Split(core, ".")
 		if len(parts) != 3 {
 			t.Fatalf("invalid core: %s", core)

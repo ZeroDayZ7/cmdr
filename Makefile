@@ -135,6 +135,13 @@ test-race:
 	@command -v $(GO) >/dev/null 2>&1 || { echo 'Error: Go is not available in PATH.' >&2; exit 1; }
 	$(GO) test -race ./...
 
+staticcheck:
+	@command -v staticcheck >/dev/null 2>&1 || { echo 'Error: staticcheck is not available in PATH.' >&2; exit 1; }
+	staticcheck ./...
+
+modernize:
+	$(GO) run golang.org/x/tools/go/analysis/passes/modernize/cmd/modernize@latest ./...
+
 check: fmt-check vet lint
 checkk: fmt-check vet test lint
 

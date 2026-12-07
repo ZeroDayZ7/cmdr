@@ -399,8 +399,7 @@ func (e *ProcessError) Error() string {
 }
 
 func formatExecError(err error) error {
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) {
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 		return &ProcessError{Code: exitErr.ExitCode(), Err: err}
 	}
 	return &ProcessError{Code: -1, Err: err}

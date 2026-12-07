@@ -18,8 +18,8 @@ import (
 func writeImage(t *testing.T, path string, width, height int, format string) {
 	t.Helper()
 	img := image.NewNRGBA(image.Rect(0, 0, width, height))
-	for y := 0; y < height; y++ {
-		for x := 0; x < width; x++ {
+	for y := range height {
+		for x := range width {
 			img.SetNRGBA(x, y, color.NRGBA{R: 40, G: uint8(x), B: uint8(y), A: 255})
 		}
 	}
@@ -201,8 +201,8 @@ func TestParseSizeRejectsInvalidAndOverflow(t *testing.T) {
 
 func TestResizePreservesAspectRatioAndAlphaComposites(t *testing.T) {
 	img := image.NewNRGBA(image.Rect(0, 0, 400, 200))
-	for y := 0; y < 200; y++ {
-		for x := 0; x < 400; x++ {
+	for y := range 200 {
+		for x := range 400 {
 			img.SetNRGBA(x, y, color.NRGBA{R: 200, G: 30, B: 80, A: uint8(x % 256)})
 		}
 	}

@@ -50,8 +50,8 @@ func readImageDimensions(t *testing.T, path string) (int, int) {
 func TestResizeContain(t *testing.T) {
 	src := filepath.Join(t.TempDir(), "source.png")
 	img := image.NewNRGBA(image.Rect(0, 0, 1000, 500))
-	for y := 0; y < 500; y++ {
-		for x := 0; x < 1000; x++ {
+	for y := range 500 {
+		for x := range 1000 {
 			img.SetNRGBA(x, y, color.NRGBA{R: 255, G: 0, B: 0, A: 255})
 		}
 	}

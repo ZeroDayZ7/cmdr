@@ -7,7 +7,7 @@ import (
 
 func ParseCommaSeparated(input string) []string {
 	var items []string
-	for _, s := range strings.Split(input, ",") {
+	for s := range strings.SplitSeq(input, ",") {
 		s = strings.TrimSpace(s)
 		if s != "" {
 			items = append(items, s)

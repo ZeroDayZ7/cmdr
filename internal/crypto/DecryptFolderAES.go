@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -105,10 +106,8 @@ func validateZipEntry(outDir string, f *zip.File) error {
 	if strings.Contains(name, ":") {
 		return fmt.Errorf("unsafe ZIP entry path: %s", f.Name)
 	}
-	for _, part := range strings.Split(name, "/") {
-		if part == ".." {
-			return fmt.Errorf("unsafe ZIP entry path: %s", f.Name)
-		}
+	if slices.Contains(strings.Split(name, "/"), "..") {
+		return fmt.Errorf("unsafe ZIP entry path: %s", f.Name)
 	}
 	clean := filepath.Clean(filepath.FromSlash(name))
 	if clean == "." || clean == ".." || filepath.IsAbs(clean) || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
@@ -213,7 +212,7 @@ func secureMkdirAll(outDir, target string) error {
 	if rel == "." {
 		return nil
 	}
-	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+	for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
 		if part == "" || part == "." {
 			continue
 		}

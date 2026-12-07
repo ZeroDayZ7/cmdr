@@ -52,7 +52,7 @@ func validSemverIdentifiers(raw string) bool {
 	if raw == "" {
 		return false
 	}
-	for _, identifier := range strings.Split(raw, ".") {
+	for identifier := range strings.SplitSeq(raw, ".") {
 		if identifier == "" {
 			return false
 		}
@@ -87,7 +87,7 @@ func CompareVersions(a, b string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		if av[i] < bv[i] {
 			return -1, nil
 		}

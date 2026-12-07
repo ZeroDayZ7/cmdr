@@ -91,7 +91,7 @@ func GetPIDByPort(port int) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		for _, line := range strings.Split(string(out), "\n") {
+		for line := range strings.SplitSeq(string(out), "\n") {
 			line = strings.TrimSpace(line)
 			if line == "" {
 				continue
@@ -124,7 +124,7 @@ func GetProcessesByName(name string) ([]ProcessInfo, error) {
 			return nil, err
 		}
 		lines := strings.Split(string(out), "\n")
-		for i := 0; i < len(lines); i++ {
+		for i := range lines {
 			line := strings.TrimSpace(lines[i])
 			if line == "" {
 				continue
@@ -134,8 +134,8 @@ func GetProcessesByName(name string) ([]ProcessInfo, error) {
 				image := strings.TrimSpace(strings.TrimPrefix(line, "Image Name:"))
 				if i+1 < len(lines) {
 					next := strings.TrimSpace(lines[i+1])
-					if strings.HasPrefix(next, "PID:") {
-						pid := strings.TrimSpace(strings.TrimPrefix(next, "PID:"))
+					if after, ok := strings.CutPrefix(next, "PID:"); ok {
+						pid := strings.TrimSpace(after)
 						processes = append(processes, ProcessInfo{PID: pid, Name: image})
 					}
 				}

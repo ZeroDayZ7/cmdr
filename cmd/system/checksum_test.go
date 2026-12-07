@@ -421,7 +421,7 @@ func TestChecksumCancellationDuringRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	chunk := bytes.Repeat([]byte("a"), 32*1024)
-	for i := 0; i < 1024; i++ {
+	for range 1024 {
 		if _, err := file.Write(chunk); err != nil {
 			_ = file.Close()
 			t.Fatal(err)
