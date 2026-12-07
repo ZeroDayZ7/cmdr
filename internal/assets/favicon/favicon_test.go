@@ -25,8 +25,8 @@ func TestGenerateFaviconSetProducesAllSizes(t *testing.T) {
 	outDir := filepath.Join(t.TempDir(), "public")
 	src := filepath.Join(t.TempDir(), "logo.png")
 	img := image.NewNRGBA(image.Rect(0, 0, 512, 256))
-	for y := 0; y < 256; y++ {
-		for x := 0; x < 512; x++ {
+	for y := range 256 {
+		for x := range 512 {
 			if x < 256 {
 				img.SetNRGBA(x, y, color.NRGBA{R: 255, G: 0, B: 0, A: 255})
 			} else {
@@ -54,8 +54,8 @@ func TestGenerateFaviconSetPreservesTransparency(t *testing.T) {
 	outDir := filepath.Join(t.TempDir(), "public")
 	src := filepath.Join(t.TempDir(), "logo.png")
 	img := image.NewNRGBA(image.Rect(0, 0, 128, 64))
-	for y := 0; y < 64; y++ {
-		for x := 0; x < 128; x++ {
+	for y := range 64 {
+		for x := range 128 {
 			img.SetNRGBA(x, y, color.NRGBA{R: 255, G: 0, B: 0, A: 255})
 		}
 	}

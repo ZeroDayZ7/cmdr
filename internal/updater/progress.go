@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
@@ -51,9 +52,9 @@ func FormatBytes(bytes int64) string {
 	if value < unit {
 		return fmt.Sprintf("%d B", bytes)
 	}
-	for i := len(values) - 1; i >= 0; i-- {
-		if value >= values[i].limit {
-			return fmt.Sprintf("%.1f %s", value/values[i].limit, values[i].name)
+	for _, value0 := range slices.Backward(values) {
+		if value >= value0.limit {
+			return fmt.Sprintf("%.1f %s", value/value0.limit, value0.name)
 		}
 	}
 	return fmt.Sprintf("%.1f KB", value/unit)
@@ -229,10 +230,7 @@ func progressBar(percentage int) string {
 	if percentage < 0 {
 		return "[------------------------]"
 	}
-	filled := percentage * width / 100
-	if filled > width {
-		filled = width
-	}
+	filled := min(percentage*width/100, width)
 	return "[" + strings.Repeat("=", filled) + strings.Repeat("-", width-filled) + "]"
 }
 

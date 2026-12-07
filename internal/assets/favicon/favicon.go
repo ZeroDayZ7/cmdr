@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -114,8 +115,8 @@ func GenerateFaviconSetWithOptions(inputPath string, outputDir string, sizes []i
 			return nil, fmt.Errorf("check output file %s: %w", finalPath, err)
 		}
 		if err := imageutil.ReplaceFile(stagingPath, finalPath, true); err != nil {
-			for i := len(backups) - 1; i >= 0; i-- {
-				entry := backups[i]
+			for _, entry := range slices.Backward(backups) {
+
 				if errRestore := copyFile(entry.backupPath, entry.finalPath); errRestore != nil {
 					return nil, fmt.Errorf("commit favicon %s: %w (restore backup failed: %v)", finalPath, err, errRestore)
 				}

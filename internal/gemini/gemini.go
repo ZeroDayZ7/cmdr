@@ -600,10 +600,7 @@ func retryDelay(attempt int, retryAfter string) time.Duration {
 			return delay
 		}
 		if date, err := http.ParseTime(retryAfter); err == nil {
-			delay := time.Until(date)
-			if delay < 0 {
-				delay = 0
-			}
+			delay := max(time.Until(date), 0)
 			if delay > maxRetryDelay {
 				return maxRetryDelay
 			}

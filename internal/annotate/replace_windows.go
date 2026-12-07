@@ -19,7 +19,7 @@ func replaceAtomicFile(src, dst string) error {
 		return fmt.Errorf("convert destination path: %w", err)
 	}
 	var replaceErr error
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		replaceErr = windows.MoveFileEx(srcPtr, dstPtr, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH)
 		if replaceErr == nil {
 			return nil

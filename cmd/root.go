@@ -33,8 +33,7 @@ var rootCmd = &cobra.Command{
 // #region Execute
 func Execute() {
 	if err := rootCmd.Execute(); err != nil {
-		var processErr *customcommands.ProcessError
-		if errors.As(err, &processErr) {
+		if processErr, ok := errors.AsType[*customcommands.ProcessError](err); ok {
 			if processErr.Code >= 0 {
 				os.Exit(processErr.Code)
 			}

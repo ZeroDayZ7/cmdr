@@ -16,8 +16,8 @@ import (
 func writeTestImage(t *testing.T, path, format string, transparent bool) {
 	t.Helper()
 	img := image.NewNRGBA(image.Rect(0, 0, 32, 24))
-	for y := 0; y < 24; y++ {
-		for x := 0; x < 32; x++ {
+	for y := range 24 {
+		for x := range 32 {
 			alpha := uint8(255)
 			if transparent && x < 16 {
 				alpha = 96

@@ -27,9 +27,7 @@ func ProcessBatch(ctx context.Context, paths []string, cfg annotate.Config) []Re
 	var wg sync.WaitGroup
 
 	for range numWorkers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for {
 				select {
 				case <-ctx.Done():
@@ -44,7 +42,7 @@ func ProcessBatch(ctx context.Context, paths []string, cfg annotate.Config) []Re
 					results <- Result{Path: task.Path, Err: err}
 				}
 			}
-		}()
+		})
 	}
 
 UploadLoop:

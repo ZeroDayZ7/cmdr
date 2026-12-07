@@ -21,9 +21,7 @@ func Process(targetPath string, cfg annotate.Config, ctx context.Context) error 
 
 	// Worker Pool
 	for i := 0; i < runtime.NumCPU(); i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for path := range paths {
 				select {
 				case <-childCtx.Done():
@@ -32,7 +30,6 @@ func Process(targetPath string, cfg annotate.Config, ctx context.Context) error 
 					err := annotate.AnnotateFile(path, cfg, func(relPath string, style string) string {
 						return fmt.Sprintf(style, relPath)
 					})
-
 					if err != nil {
 						select {
 						case errChan <- err:
@@ -43,7 +40,7 @@ func Process(targetPath string, cfg annotate.Config, ctx context.Context) error 
 					}
 				}
 			}
-		}()
+		})
 	}
 
 	// Producer
