@@ -4,10 +4,14 @@
     "**/go.work.sum": true,
     "**/go.sum": true,
     // "**/go.mod": true,
-    // "**/.gitattributes": true,
-    // "**/.github": true,
+    "**/.gitattributes": true,
+    "**/.github": true,
     // "**/.gitignore": true,
-    // "**/bin/": true,
+    "**/bin/": true,
+    "**/build/": true,
+    "**/scripts/": true,
+    "**/test/": true,
+    "**/test_sandbox/": true,
 
     "**/templates": true,
 
