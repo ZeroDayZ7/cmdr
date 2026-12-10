@@ -277,6 +277,12 @@ cmdr files-combine
 # Combine selected directories and extensions
 cmdr files-combine --dir internal/profiles,pkg --extensions go,proto --name combined.txt
 
+# Combine files from the default project-root list
+cmdr files-combine -f
+
+# Combine files from a custom project-root list with extension filtering
+cmdr files-combine -f lista.txt -e go,json
+
 # Delete all directories named logs below the current directory
 cmdr clean --dir logs
 

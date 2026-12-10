@@ -152,3 +152,7 @@ cmdr system scan C:\ --exclude node_modules --exclude .git
 The ignore file is `%USERPROFILE%\.cmdr\.cmdr-system.ignore`. It supports comments, directory suffixes, `*`, `?`, `**`, and relative or absolute rules. Negation is not implemented in Stage 1.
 
 The text format prints only aggregate statistics. JSON output follows `docs/system.md`. Entries can include RFC3339Nano `created_at` and native Windows `attributes`; unavailable metadata is omitted, while explicit `false` means the attribute is known to be unset. The implementation is read-only and does not follow symlinks or reparse points.
+
+## File change tracking
+
+The `-f, --file` option for `cmdr fc` reads one project-relative file path per line. Without a value it uses `zmienione-pliki.txt` from the detected project root; a custom name is also resolved from that root. Relative paths are relative to the project root even when launched from a subdirectory. Empty lines and comments are ignored, `/` and `\` are separators, duplicates are removed, and traversal or symlinks outside the project are skipped with a stderr warning.
