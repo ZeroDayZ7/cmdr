@@ -26,6 +26,7 @@ go.work.sum
 # env file
 .env
 **/combined.txt
+**/zmienione-pliki.txt
 **/temp.md
 **/*.patch
 **/*.patch~
