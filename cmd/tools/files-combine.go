@@ -45,7 +45,7 @@ func NewFilesCombineCmd() *cobra.Command {
 }
 
 // #region runFilesCombine
-func runFilesCombine(cmd *cobra.Command, options filesCombineOptions) error {
+func runFilesCombine(cmd *cobra.Command, options filesCombineOptions) (retErr error) {
 	cfg, err := profiles.LoadConfigWithOutput(cmd.OutOrStdout())
 	if err != nil {
 		return err
@@ -85,6 +85,15 @@ func runFilesCombine(cmd *cobra.Command, options filesCombineOptions) error {
 	if err != nil {
 		return err
 	}
+	fileClosed := false
+	defer func() {
+		if fileClosed {
+			return
+		}
+		if err := file.Close(); err != nil && retErr == nil {
+			retErr = fmt.Errorf("failed to close combined file: %w", err)
+		}
+	}()
 
 	writer := bufio.NewWriter(file)
 
@@ -151,9 +160,9 @@ func runFilesCombine(cmd *cobra.Command, options filesCombineOptions) error {
 	}
 
 	if err := writer.Flush(); err != nil {
-		_ = file.Close()
 		return fmt.Errorf("failed to flush writer: %w", err)
 	}
+	fileClosed = true
 	if err := file.Close(); err != nil {
 		return fmt.Errorf("failed to close combined file: %w", err)
 	}
@@ -449,17 +458,19 @@ func pathWithinRoot(root, candidate string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+
 	rootAbs = filepath.Clean(rootAbs)
 	candidateAbs = filepath.Clean(candidateAbs)
+	if filepath.VolumeName(rootAbs) != "" {
+		rootAbs = strings.ToLower(rootAbs)
+		candidateAbs = strings.ToLower(candidateAbs)
+	}
 
 	rel, err := filepath.Rel(rootAbs, candidateAbs)
 	if err != nil {
 		return false, err
 	}
-	if filepath.VolumeName(rootAbs) != "" {
-		rel = strings.ToLower(rel)
-	}
-	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)), nil
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))), nil
 }
 
 func normalizeFileKey(path string) string {

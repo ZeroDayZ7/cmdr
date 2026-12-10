@@ -116,6 +116,42 @@ func TestReadFilesCombineListMissingList(t *testing.T) {
 	}
 }
 
+func TestPathWithinRootWindowsCaseAndSeparators(t *testing.T) {
+	root := t.TempDir()
+	inside, err := filepath.Abs(filepath.Join(root, "Sub", "file.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok, err := pathWithinRoot(root, inside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ok {
+		t.Fatalf("inside path %q should remain within root %q", inside, root)
+	}
+
+	outside := filepath.Join(filepath.Dir(root), "outside.go")
+	ok, err = pathWithinRoot(root, outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok {
+		t.Fatalf("outside path %q should be rejected for root %q", outside, root)
+	}
+
+	if runtime.GOOS == "windows" {
+		mixedCaseRoot := strings.ToUpper(root)
+		mixedCaseInside := strings.ReplaceAll(inside, "\\", "/")
+		ok, err = pathWithinRoot(mixedCaseRoot, mixedCaseInside)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !ok {
+			t.Fatalf("case-insensitive inside path %q should remain within root %q", mixedCaseInside, mixedCaseRoot)
+		}
+	}
+}
+
 func TestReadFilesCombineListRejectsDirectoryAndSymlink(t *testing.T) {
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, "dir"), 0o755); err != nil {
