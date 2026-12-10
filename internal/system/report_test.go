@@ -93,4 +93,53 @@ func TestWriteJSONNoErrorsContainsEmptyArray(t *testing.T) {
 	if result.Summary.FilesScanned != 0 {
 		t.Fatalf("returned summary=%+v", result.Summary)
 	}
+	if !bytes.Contains(out.Bytes(), []byte(`"errors": []`)) {
+		t.Fatalf("errors should serialize as an empty array, got: %s", out.String())
+	}
+}
+
+func TestEntryCreatedAtAndAttributesJSON(t *testing.T) {
+	created := time.Date(2024, 5, 10, 12, 30, 0, 123456789, time.UTC)
+	hidden := true
+	system := false
+	entry := Entry{
+		Type:       EntryFile,
+		CreatedAt:  &created,
+		Attributes: &FileAttributes{Hidden: &hidden, System: &system},
+	}
+	data, err := json.Marshal(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(data, []byte(`"created_at":"2024-05-10T12:30:00.123456789Z"`)) {
+		t.Fatalf("created_at serialization missing or invalid: %s", data)
+	}
+	if !bytes.Contains(data, []byte(`"hidden":true`)) || !bytes.Contains(data, []byte(`"system":false`)) {
+		t.Fatalf("attribute serialization missing: %s", data)
+	}
+
+	var decoded map[string]json.RawMessage
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := decoded["created_at"]; !ok {
+		t.Fatal("created_at should be present")
+	}
+}
+
+func TestEntryMissingCreatedAtAndAttributesJSON(t *testing.T) {
+	data, err := json.Marshal(Entry{Type: EntryFile})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]json.RawMessage
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := decoded["created_at"]; ok {
+		t.Fatal("missing created_at should be omitted")
+	}
+	if _, ok := decoded["attributes"]; ok {
+		t.Fatal("unavailable attributes should be omitted")
+	}
 }

@@ -65,7 +65,7 @@ The global ignore file is loaded after built-in technical exclusions and explici
 
 ```json
 {
-  "schema_version": "1.1",
+  "schema_version": "1.2",
   "generated_at": "2026-12-10T12:00:00Z",
   "platform": "windows/amd64",
   "scan": {
@@ -99,3 +99,9 @@ A single inaccessible child directory is reported and skipped without stopping t
 The scanner does not follow symbolic links or Windows junction/reparse points. Reparse points are reported but never traversed. The scanner does not read file contents and does not calculate hashes.
 
 Windows system directories and user directories are not automatically excluded. This allows future modules to correlate application remnants and system state.
+
+`created_at` is optional and contains an RFC3339Nano UTC timestamp when the platform exposes a real creation time. It is omitted if unavailable and is never substituted with modification time. Windows creation time uses native file metadata. Unix-like hosts do not currently guarantee creation-time support.
+
+`attributes` is optional. On Windows it contains `hidden`, `system`, `read_only`, `archive`, and `temporary`. An attribute with JSON `false` is known to be unset; an omitted `attributes` object or an omitted individual field means the metadata was unavailable or unsupported. `mode` remains the independent `os.FileMode` string representation and is not a Windows attribute substitute.
+
+No accessed-time field is emitted. Windows access timestamps are unreliable for usage analysis because access-time updates can be disabled or delayed. The scanner does not open file contents and does not follow symlinks or reparse points when collecting metadata.

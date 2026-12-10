@@ -29,7 +29,7 @@ func WriteJSON(ctx context.Context, w io.Writer, root string, exclusions *Exclus
 	}
 
 	started := time.Now().UTC()
-	var errorsList []ScanError
+	errorsList := make([]ScanError, 0)
 	firstEntry := true
 
 	if _, err := fmt.Fprintf(w,

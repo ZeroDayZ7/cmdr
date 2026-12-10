@@ -6,6 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/zerodayz7/cmdr/internal/system/platform"
 )
 
 func TestScanEmptyDirectory(t *testing.T) {
@@ -180,5 +183,40 @@ func TestClassifyReparseEntry(t *testing.T) {
 		if reparse.Type != EntryReparsePoint || !reparse.IsReparsePoint || reparse.ReparseType != reparseType {
 			t.Fatalf("reparse classification = %+v", reparse)
 		}
+	}
+}
+
+func TestApplyNativeMetadataToEntry(t *testing.T) {
+	created := time.Date(2024, 5, 10, 12, 30, 0, 123456789, time.FixedZone("offset", 3600)).UTC()
+	metadata := platform.NativeMetadata{
+		CreatedAt: &created,
+		Attributes: &platform.NativeFileAttributes{
+			Hidden:    true,
+			System:    false,
+			ReadOnly:  true,
+			Archive:   true,
+			Temporary: false,
+		},
+	}
+	entry := applyNativeMetadata(Entry{Type: EntryFile}, metadata)
+	if entry.CreatedAt == nil || entry.CreatedAt.Location() != time.UTC {
+		t.Fatalf("created_at should be UTC: %+v", entry.CreatedAt)
+	}
+	if entry.Attributes == nil {
+		t.Fatal("attributes should be present")
+	}
+	if entry.Attributes.Hidden == nil || !*entry.Attributes.Hidden {
+		t.Fatal("hidden should be true")
+	}
+	if entry.Attributes.System == nil || *entry.Attributes.System {
+		t.Fatal("system should be explicitly false")
+	}
+	if entry.Attributes.Temporary == nil || *entry.Attributes.Temporary {
+		t.Fatal("temporary should be explicitly false")
+	}
+
+	unavailable := applyNativeMetadata(Entry{Type: EntryDirectory}, platform.NativeMetadata{})
+	if unavailable.CreatedAt != nil || unavailable.Attributes != nil {
+		t.Fatalf("unavailable metadata should remain absent: %+v", unavailable)
 	}
 }

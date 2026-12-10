@@ -114,6 +114,7 @@ cmdr crypto --help
 | `killport` | Locate and optionally terminate the process using a port. |
 | `killprocess` | Find and optionally terminate processes by name. |
 | `remove-comments` | Remove comments according to a detected or selected profile. |
+| `system` | Scan filesystem metadata with text or JSON reports. |
 | `tree` | Display a directory tree in ASCII, JSON, CSV, or Markdown format. |
 | `update` | Check for or install stable and pre-release updates. |
 | `version` | Display the version and build information. |

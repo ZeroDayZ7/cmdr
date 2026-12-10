@@ -117,6 +117,8 @@ func Scan(ctx context.Context, options Options) (Result, error) {
 		isReparse, reparseType := platformReparse(path, info)
 		if isReparse {
 			entry = classifyReparseEntry(entry, reparseType)
+		} else {
+			entry = applyNativeMetadata(entry, platformNativeMetadata(path, info))
 		}
 
 		if options.OnEntry != nil {

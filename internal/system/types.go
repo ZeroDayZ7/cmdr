@@ -2,7 +2,7 @@ package system
 
 import "time"
 
-const SchemaVersion = "1.1"
+const SchemaVersion = "1.2"
 
 type EntryType string
 
@@ -14,16 +14,26 @@ const (
 	EntryUnknown      EntryType = "unknown"
 )
 
+type FileAttributes struct {
+	Hidden    *bool `json:"hidden,omitempty"`
+	System    *bool `json:"system,omitempty"`
+	ReadOnly  *bool `json:"read_only,omitempty"`
+	Archive   *bool `json:"archive,omitempty"`
+	Temporary *bool `json:"temporary,omitempty"`
+}
+
 type Entry struct {
-	Path           string     `json:"path"`
-	RelativePath   string     `json:"relative_path"`
-	Name           string     `json:"name"`
-	Type           EntryType  `json:"type"`
-	Size           int64      `json:"size"`
-	ModifiedAt     *time.Time `json:"modified_at,omitempty"`
-	Mode           string     `json:"mode,omitempty"`
-	IsReparsePoint bool       `json:"is_reparse_point"`
-	ReparseType    string     `json:"reparse_type,omitempty"`
+	Path           string          `json:"path"`
+	RelativePath   string          `json:"relative_path"`
+	Name           string          `json:"name"`
+	Type           EntryType       `json:"type"`
+	Size           int64           `json:"size"`
+	ModifiedAt     *time.Time      `json:"modified_at,omitempty"`
+	CreatedAt      *time.Time      `json:"created_at,omitempty"`
+	Mode           string          `json:"mode,omitempty"`
+	Attributes     *FileAttributes `json:"attributes,omitempty"`
+	IsReparsePoint bool            `json:"is_reparse_point"`
+	ReparseType    string          `json:"reparse_type,omitempty"`
 }
 
 // Finding is reserved for future detector implementations. The Stage 1 scanner

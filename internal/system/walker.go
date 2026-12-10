@@ -54,3 +54,25 @@ func baseUnknownEntry(root, path string) Entry {
 		Type:         EntryUnknown,
 	}
 }
+
+func platformNativeMetadata(path string, info fs.FileInfo) platform.NativeMetadata {
+	return platform.GetNativeMetadata(path, info)
+}
+
+func applyNativeMetadata(entry Entry, metadata platform.NativeMetadata) Entry {
+	entry.CreatedAt = metadata.CreatedAt
+	if metadata.Attributes != nil {
+		entry.Attributes = &FileAttributes{
+			Hidden:    boolPointer(metadata.Attributes.Hidden),
+			System:    boolPointer(metadata.Attributes.System),
+			ReadOnly:  boolPointer(metadata.Attributes.ReadOnly),
+			Archive:   boolPointer(metadata.Attributes.Archive),
+			Temporary: boolPointer(metadata.Attributes.Temporary),
+		}
+	}
+	return entry
+}
+
+func boolPointer(value bool) *bool {
+	return &value
+}

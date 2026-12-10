@@ -151,4 +151,4 @@ cmdr system scan C:\ --exclude node_modules --exclude .git
 
 The ignore file is `%USERPROFILE%\.cmdr\.cmdr-system.ignore`. It supports comments, directory suffixes, `*`, `?`, `**`, and relative or absolute rules. Negation is not implemented in Stage 1.
 
-The text format prints only aggregate statistics. JSON output follows `docs/system.md` and remains valid for partial scans. The implementation is read-only and does not follow symlinks or reparse points.
+The text format prints only aggregate statistics. JSON output follows `docs/system.md`. Entries can include RFC3339Nano `created_at` and native Windows `attributes`; unavailable metadata is omitted, while explicit `false` means the attribute is known to be unset. The implementation is read-only and does not follow symlinks or reparse points.
