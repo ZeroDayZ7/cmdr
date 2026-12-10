@@ -79,14 +79,24 @@ func (m *Exclusions) LoadFile(path string) error {
 }
 
 func parseRule(raw string) exclusionRule {
-	raw = strings.ReplaceAll(strings.TrimSpace(raw), "\\", "/")
+	raw = strings.TrimSpace(raw)
 	directoryOnly := strings.HasSuffix(raw, "/")
 	if directoryOnly {
 		raw = strings.TrimSuffix(raw, "/")
 	}
-	absolute := filepath.IsAbs(strings.ReplaceAll(raw, "/", string(filepath.Separator)))
-	baseOnly := !strings.Contains(raw, "/")
-	return exclusionRule{pattern: raw, directoryOnly: directoryOnly, baseOnly: baseOnly, absolute: absolute}
+
+	rootRelative := strings.HasPrefix(raw, "/")
+	if rootRelative {
+		raw = strings.TrimPrefix(raw, "/")
+	}
+
+	normalizedForOS := strings.ReplaceAll(raw, "\\", "/")
+	normalizedForOS = strings.ReplaceAll(normalizedForOS, "/", string(filepath.Separator))
+	absolute := !rootRelative && filepath.IsAbs(normalizedForOS)
+
+	pattern := strings.ReplaceAll(raw, "\\", "/")
+	baseOnly := !strings.Contains(pattern, "/")
+	return exclusionRule{pattern: pattern, directoryOnly: directoryOnly, baseOnly: baseOnly, absolute: absolute}
 }
 
 func (m *Exclusions) Match(path string, isDir bool) bool {
@@ -179,35 +189,16 @@ func globMatch(pattern, text string) bool {
 
 func DefaultIgnoreContent() string {
 	return strings.Join([]string{
-		"# Version control",
-		".git/",
-		".svn/",
-		"",
-		"# JavaScript / Node",
-		"node_modules/",
-		".next/",
-		".angular/",
-		"",
-		"# Go",
-		"vendor/",
-		"",
-		"# Rust",
-		"target/",
-		"",
-		"# Build output",
-		"dist/",
-		"build/",
-		"coverage/",
-		"",
-		"# IDE",
-		".idea/",
-		".vscode/",
-		".vs/",
-		"",
-		"# Temporary",
-		"*.tmp",
-		"*.temp",
-		"Thumbs.db",
+		"# cmdr system scan exclusions",
+		"# This file is user-controlled and is not populated with broad exclusions automatically.",
+		"# Examples (remove the leading # to enable a rule):",
+		"# node_modules/",
+		"# .git/",
+		"# target/",
+		"# vendor/",
+		"# dist/",
+		"# build/",
+		"# *.tmp",
 		"",
 	}, "\n")
 }

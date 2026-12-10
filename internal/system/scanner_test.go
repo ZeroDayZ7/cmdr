@@ -143,3 +143,42 @@ func TestScanDoesNotFollowSymlinks(t *testing.T) {
 		t.Fatalf("files=%d, want 1 regular file", result.Summary.FilesScanned)
 	}
 }
+
+func TestEntryFromInfoSizeAndType(t *testing.T) {
+	root := t.TempDir()
+	file := filepath.Join(root, "zero.txt")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := EntryFromInfo(root, file, info)
+	if entry.Type != EntryFile || entry.Size != info.Size() {
+		t.Fatalf("regular entry = %+v, size want %d", entry, info.Size())
+	}
+
+	rootInfo, err := os.Stat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootEntry := EntryFromInfo(root, root, rootInfo)
+	if rootEntry.Type != EntryDirectory || rootEntry.Size != 0 {
+		t.Fatalf("directory entry = %+v, want directory size 0", rootEntry)
+	}
+}
+
+func TestClassifyReparseEntry(t *testing.T) {
+	symlink := classifyReparseEntry(Entry{Type: EntrySymlink}, "symlink")
+	if symlink.Type != EntrySymlink || !symlink.IsReparsePoint || symlink.ReparseType != "symlink" {
+		t.Fatalf("symlink classification = %+v", symlink)
+	}
+
+	for _, reparseType := range []string{"directory_junction", "unknown_reparse_point"} {
+		reparse := classifyReparseEntry(Entry{Type: EntryFile, Size: 123}, reparseType)
+		if reparse.Type != EntryReparsePoint || !reparse.IsReparsePoint || reparse.ReparseType != reparseType {
+			t.Fatalf("reparse classification = %+v", reparse)
+		}
+	}
+}

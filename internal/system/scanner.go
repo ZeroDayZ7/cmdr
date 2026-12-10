@@ -116,15 +116,7 @@ func Scan(ctx context.Context, options Options) (Result, error) {
 		entry := EntryFromInfo(absoluteRoot, path, info)
 		isReparse, reparseType := platformReparse(path, info)
 		if isReparse {
-			entry.Type = EntryReparsePoint
-			entry.IsReparsePoint = true
-			entry.ReparseType = reparseType
-			if info.Mode().IsRegular() {
-				entry.Type = EntryFile
-			}
-			if info.Mode()&os.ModeSymlink != 0 {
-				entry.Type = EntrySymlink
-			}
+			entry = classifyReparseEntry(entry, reparseType)
 		}
 
 		if options.OnEntry != nil {
@@ -162,4 +154,15 @@ func Scan(ctx context.Context, options Options) (Result, error) {
 		return result, walkErr
 	}
 	return result, nil
+}
+
+func classifyReparseEntry(entry Entry, reparseType string) Entry {
+	if reparseType == "symlink" {
+		entry.Type = EntrySymlink
+	} else {
+		entry.Type = EntryReparsePoint
+	}
+	entry.IsReparsePoint = true
+	entry.ReparseType = reparseType
+	return entry
 }

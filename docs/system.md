@@ -45,6 +45,22 @@ Rules are evaluated before entering an excluded directory. `cmdr system` does no
 
 If the global file does not exist, scanning continues with built-in technical exclusions and prints a diagnostic to stderr. An explicit `--ignore-file` must exist.
 
+### Pattern semantics
+
+- `*.log` is a base-name rule: it matches files with that name pattern in every scanned directory.
+- `foo/bar` is relative to the selected scan root and matches that exact relative path.
+- `/foo/bar` is also relative to the selected scan root (the leading `/` marks the root) and matches exactly `foo/bar`; it does not match `foo/bar/baz` unless a directory rule is deliberately applied another way.
+- `**` is a recursive segment wildcard. For example, `cache/**/result.txt` matches `cache/result.txt` and matches the file at any intermediate depth below `cache`.
+- A trailing `/` limits a rule to directories. `build/` matches directory names named `build` and skips their contents; it does not match a file named `build`.
+- Backslashes and forward slashes are normalized as path separators.
+- Matching is case-insensitive on Windows and case-sensitive on Unix-like platforms.
+
+On Windows, an explicit absolute path such as `C:\temp\cache` is supported. Leading `/` is reserved for scan-root-relative rules and is not interpreted as an absolute filesystem path.
+
+The global ignore file is loaded after built-in technical exclusions and explicit `--ignore-file` and `--exclude` rules are additive. Negation is not implemented. If the global file is absent, the scan uses only built-in technical exclusions and reports the missing file on stderr.
+
+`cmdr system ignore init` creates a conservative commented template. It does not automatically activate broad rules for `node_modules`, `.git`, `target`, `vendor`, `dist`, or `build`; the user can explicitly enable chosen rules. Built-in technical exclusions do not hide normal system or user directories.
+
 ## JSON format
 
 ```json
@@ -63,7 +79,8 @@ If the global file does not exist, scanning continues with built-in technical ex
     "files_scanned": 25,
     "total_size": 1024,
     "skipped_entries": 2,
-    "errors_count": 1
+    "errors_count": 1,
+    "details_limit_hit": false
   },
   "entries": [],
   "errors": []
@@ -71,9 +88,9 @@ If the global file does not exist, scanning continues with built-in technical ex
 
 ```
 
-Each entry includes `path`, `relative_path`, `name`, `type`, `size`, `modified_at`, `attributes`, `is_reparse_point`, and optionally `reparse_type`.
+Each entry includes `path`, `relative_path`, `name`, `type`, `size`, `modified_at`, `mode`, `is_reparse_point`, and optionally `reparse_type`. `mode` is an `os.FileMode` string representation; directories and unknown entries have size `0`.
 
-Entry types are `file`, `directory`, `symlink`, `reparse_point`, and `unknown`.
+Entry types are `file`, `directory`, `symlink`, `reparse_point`, and `unknown`. Windows junctions and unknown reparse points use `reparse_point`; known Windows symlinks use `symlink` while retaining `is_reparse_point` and `reparse_type = symlink`. Ordinary Unix symlinks use `symlink` without reparse-point flags.
 
 ## Access and reparse limits
 

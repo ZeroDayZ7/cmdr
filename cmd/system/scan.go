@@ -24,11 +24,11 @@ func NewSystemScanCmd() *cobra.Command {
 		Short: "Scan a directory and collect read-only metadata",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			format = strings.ToLower(strings.TrimSpace(format))
-			if format != "text" && format != "json" {
+			normalizedFormat := strings.ToLower(strings.TrimSpace(format))
+			if normalizedFormat != "text" && normalizedFormat != "json" {
 				return fmt.Errorf("unsupported format %q: use text or json", format)
 			}
-			if output != "" && format != "json" {
+			if output != "" && normalizedFormat != "json" {
 				return fmt.Errorf("--output can only be used with --format json")
 			}
 
@@ -75,7 +75,7 @@ func NewSystemScanCmd() *cobra.Command {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
 			defer stop()
 
-			if format == "json" {
+			if normalizedFormat == "json" {
 				if output != "" {
 					_, scanErr := internalsystem.WriteJSONFile(ctx, root, output, exclusions)
 					if scanErr != nil {

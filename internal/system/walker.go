@@ -20,10 +20,6 @@ func EntryFromInfo(root, path string, info fs.FileInfo) Entry {
 		entry.Type = EntryDirectory
 	} else if info.Mode().IsRegular() {
 		entry.Type = EntryFile
-		size := info.Size()
-		if size > 0 {
-			entry.Size = size
-		}
 	} else {
 		entry.Type = EntryUnknown
 	}

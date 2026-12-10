@@ -101,3 +101,48 @@ func TestSystemScanCommandInstancesHaveIndependentFlags(t *testing.T) {
 		t.Fatalf("flag state leaked: first=%q second=%q", firstFormat, secondFormat)
 	}
 }
+
+func TestSystemScanNormalizesFormatLocally(t *testing.T) {
+	root := t.TempDir()
+	cmd := NewSystemScanCmd()
+	var stdout, stderr bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	cmd.SetArgs([]string{root, "--format", "JSON"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var report map[string]any
+	if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
+		t.Fatalf("stdout should contain only JSON: %v\n%s", err, stdout.String())
+	}
+	got, err := cmd.Flags().GetString("format")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "JSON" {
+		t.Fatalf("normalization mutated flag: got %q", got)
+	}
+}
+
+func TestSystemScanJSONOutputUsesStderrStatus(t *testing.T) {
+	root := t.TempDir()
+	output := filepath.Join(t.TempDir(), "report.json")
+	cmd := NewSystemScanCmd()
+	var stdout, stderr bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	cmd.SetArgs([]string{root, "--format", "json", "--output", output})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("stdout should stay empty with --output, got %q", stdout.String())
+	}
+	if stderr.Len() == 0 {
+		t.Fatal("status should be written to stderr")
+	}
+	if _, err := os.Stat(output); err != nil {
+		t.Fatalf("JSON report missing: %v", err)
+	}
+}
