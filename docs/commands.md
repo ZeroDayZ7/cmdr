@@ -137,3 +137,18 @@ cmdr checksum installer.msi -f installer.sha256
 ```
 
 Verification matching is case-insensitive. `--verify` and `--check` cannot be combined with each other or with `--output`/`--file`. Checksum files may contain a standard `HASH  filename` entry or a single hash with no filename; multiple or empty entries are rejected.
+
+## System scan
+
+```text
+cmdr system ignore init
+cmdr system scan C:\Users\Neo
+cmdr system scan C:\Users\Neo --format json
+cmdr system scan C:\Users\Neo --format json --output report.json
+cmdr system scan C:\ --ignore-file custom.ignore
+cmdr system scan C:\ --exclude node_modules --exclude .git
+```
+
+The ignore file is `%USERPROFILE%\.cmdr\.cmdr-system.ignore`. It supports comments, directory suffixes, `*`, `?`, `**`, and relative or absolute rules. Negation is not implemented in Stage 1.
+
+The text format prints only aggregate statistics. JSON output follows `docs/system.md` and remains valid for partial scans. The implementation is read-only and does not follow symlinks or reparse points.
