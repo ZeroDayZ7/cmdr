@@ -153,6 +153,18 @@ The ignore file is `%USERPROFILE%\.cmdr\.cmdr-system.ignore`. It supports commen
 
 The text format prints only aggregate statistics. JSON output follows `docs/system.md`. Entries can include RFC3339Nano `created_at` and native Windows `attributes`; unavailable metadata is omitted, while explicit `false` means the attribute is known to be unset. The implementation is read-only and does not follow symlinks or reparse points.
 
+## Windows cache scan and cleanup
+
+```text
+cmdr system sc -w
+cmdr system sc -w --format json
+cmdr system sd -w --dry-run
+cmdr system sd -w
+cmdr system sd -w --yes
+```
+
+These commands are Windows-only. `sc` scans the centralized Windows cache registry using the existing Scanner Engine. `sd` displays a fresh scan, asks before deletion unless `--yes` is supplied, rescans after confirmation, and deletes only policy-approved regular files. `--dry-run` never deletes. Logs, Package Cache, Prefetch, Minidump, `MEMORY.DMP`, Windows Installer, and WinSxS are protected. See the Windows cleanup policy in `docs/system.md` for target-specific ages and conditions.
+
 ## File change tracking
 
 The `-f, --file` option for `cmdr fc` reads one project-relative file path per line. Without a value it uses `zmienione-pliki.txt` from the detected project root; a custom name is also resolved from that root. Relative paths are relative to the project root even when launched from a subdirectory. Empty lines and comments are ignored, `/` and `\` are separators, duplicates are removed, and traversal or symlinks outside the project are skipped with a stderr warning.

@@ -8,4 +8,5 @@ type Options struct {
 	Exclusions *Exclusions
 	OnEntry    func(Entry) error
 	OnError    func(ScanError) error
+	OnSkip     func(path string, isDirectory bool) error
 }

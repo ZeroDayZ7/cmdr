@@ -10,6 +10,6 @@ func NewSystemCmd() *cobra.Command {
 			return cmd.Help()
 		},
 	}
-	cmd.AddCommand(NewSystemScanCmd(), NewSystemIgnoreCmd())
+	cmd.AddCommand(NewSystemScanCmd(), NewSystemIgnoreCmd(), NewSystemCacheScanCmd(), NewSystemCacheDeleteCmd())
 	return cmd
 }

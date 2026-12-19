@@ -1,6 +1,6 @@
 # `cmdr system`
 
-`cmdr system` provides read-only filesystem diagnostics for Windows and other supported Go hosts. It does not delete files, modify permissions, change the registry, stop services, or execute discovered programs.
+`cmdr system scan` provides read-only filesystem diagnostics on supported Go hosts. The Windows-only `system sd` cache-cleanup command can delete a narrowly defined set of eligible regular files; it does not delete directories, modify permissions, change the registry, stop services, or execute discovered programs.
 
 ## Scan
 
@@ -105,3 +105,35 @@ Windows system directories and user directories are not automatically excluded. 
 `attributes` is optional. On Windows it contains `hidden`, `system`, `read_only`, `archive`, and `temporary`. An attribute with JSON `false` is known to be unset; an omitted `attributes` object or an omitted individual field means the metadata was unavailable or unsupported. `mode` remains the independent `os.FileMode` string representation and is not a Windows attribute substitute.
 
 No accessed-time field is emitted. Windows access timestamps are unreliable for usage analysis because access-time updates can be disabled or delayed. The scanner does not open file contents and does not follow symlinks or reparse points when collecting metadata.
+
+## Windows cache scan and cleanup
+
+The cache scanner reuses the existing `internal/system` traversal engine. It has a separate JSON schema (`1.0`) and does not change the `system scan` JSON schema (`1.2`). These commands are available only on Windows:
+
+```text
+cmdr system sc -w
+cmdr system sc -w --format json
+cmdr system sd -w --dry-run
+cmdr system sd -w
+cmdr system sd -w --yes
+```
+
+The registry resolves paths at runtime from Windows environment variables and reports missing, unresolved, inaccessible, or reparse-point locations instead of hiding them. The scan lists every registered target, including protected locations, and reports total bytes, file/directory counts, skipped-entry and skipped-file counts, access errors, largest files, eligibility, and elapsed time. The text output sorts targets by size descending.
+
+### Cleanup policy
+
+Cleanup only considers regular files older than the target's minimum age. It never removes directories. It does not follow symlinks or junctions, and it opens each candidate by handle, verifies the file identity and canonical path against the scanned target, then requests deletion through that handle. Files that are locked or fail validation are reported and skipped while other candidates continue. This is ordinary file deletion, not guaranteed secure erasure.
+
+| Target | Class | Cleanup rule |
+| --- | --- | --- |
+| Current-user TEMP and `Windows\Temp` | SAFE | Regular files at least 24 hours old. |
+| `SoftwareDistribution\Download` | CONDITIONAL | Regular files at least 24 hours old; `wuauserv`, `BITS`, `UsoSvc`, and `DoSvc` must all be stopped. Missing services are ignored; inability to query a service blocks cleanup. Service state is checked again for each file. |
+| Windows Error Reporting | CONDITIONAL | Files under `ReportQueue` or `ReportArchive`, at least 7 days old; if present, `WerSvc` must be stopped. Query failures block cleanup. |
+| Current-user `CrashDumps` | CONDITIONAL | `.dmp` and `.hdmp` files at least 7 days old. |
+| Explorer cache | CONDITIONAL | `iconcache*.db` and `thumbcache*.db` (including database sidecars), at least 24 hours old. Other profile data is not selected. |
+| `D3DSCache` | CONDITIONAL | Regular files at least 24 hours old. |
+| Windows Logs, `System32\LogFiles`, Package Cache, Prefetch, Minidump, `MEMORY.DMP`, Windows Installer, and WinSxS | PROTECTED | Scan only; never eligible for this cleaner. |
+
+`system sd` always performs a scan before displaying the candidate locations. After confirmation it performs another scan and aborts if the candidate set or file identities changed. `--dry-run` never deletes; `--yes` only skips the prompt and does not bypass policy checks. Access errors and locked files are reported without stopping the remaining cleanup. No browser data, cookies/history, broad application profile data, registry entries, or uninstaller leftovers are scanned or deleted by these commands; Explorer cleanup is limited to the named cache databases.
+
+The Windows Update and Windows Error Reporting targets are scanned even when their services are active, but their files are not marked eligible unless the relevant services are stopped. Protected targets are still inventoried and contribute to the detected-size total.

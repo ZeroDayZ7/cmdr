@@ -88,6 +88,11 @@ func Scan(ctx context.Context, options Options) (Result, error) {
 			// The explicitly selected root is not matched against ignore rules.
 		} else if options.Exclusions.Match(path, dirEntry.IsDir()) {
 			result.Summary.SkippedEntries++
+			if options.OnSkip != nil {
+				if err := options.OnSkip(path, dirEntry.IsDir()); err != nil {
+					return err
+				}
+			}
 			if dirEntry.IsDir() {
 				return filepath.SkipDir
 			}
@@ -137,6 +142,11 @@ func Scan(ctx context.Context, options Options) (Result, error) {
 
 		if isReparse {
 			result.Summary.SkippedEntries++
+			if options.OnSkip != nil {
+				if err := options.OnSkip(path, dirEntry.IsDir() || info.IsDir()); err != nil {
+					return err
+				}
+			}
 			if dirEntry.IsDir() || info.IsDir() {
 				return filepath.SkipDir
 			}
