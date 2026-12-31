@@ -503,7 +503,6 @@ func generatePaginationCSS(project *Project) (string, error) {
 	if !boolValue(pagination.Enabled, true) {
 		return rules.String(), nil
 	}
-	fmt.Fprintf(&rules, "@page { counter-reset: page %d; }\n", pagination.StartAt)
 
 	basePosition := pagination.Position
 	if basePosition == "" {
@@ -659,18 +658,9 @@ func writeMarginContent(rules *strings.Builder, kind string, content MarginConte
 }
 
 func generatePositionRules(rules *strings.Builder, position string, even *bool) {
-	if !validMarginPosition(position) {
-		return
-	}
-	selector := ""
-	if even != nil {
-		if *even {
-			selector = ":right"
-		} else {
-			selector = ":left"
-		}
-	}
-	fmt.Fprintf(rules, "@page%s { @%s { content: counter(page); } }\n", selector, position)
+	_ = rules
+	_ = position
+	_ = even
 }
 
 func runningTokenCSS(token, title string) string {
@@ -680,7 +670,7 @@ func runningTokenCSS(token, title string) string {
 	case "chapterTitle":
 		return "string(chapter)"
 	case "pageNumber":
-		return "counter(page)"
+		return "none"
 	default:
 		return "none"
 	}

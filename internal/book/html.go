@@ -170,7 +170,7 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 	if !boolValue(project.Manifest.TOC.Enabled, true) {
 		out.WriteString("</header>\n")
 	} else {
-		out.WriteString("</header>\n<nav class=\"toc\" aria-label=\"Table of contents\"><h1>Spis treści</h1><ul>\n")
+		out.WriteString("</header>\n<nav class=\"toc\" aria-label=\"Table of contents\"><span class=\"cmdr-page-marker\">CMDRPAGE:toc</span><h1>Spis treści</h1><ul>\n")
 		for _, heading := range toc {
 			if heading.Level > project.Manifest.TOC.Depth {
 				continue

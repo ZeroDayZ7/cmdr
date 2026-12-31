@@ -364,7 +364,32 @@ func BuildPDFWithBrowserContext(ctx context.Context, project *Project, htmlPath,
 	if firstPageCount != secondPageCount || secondPageCount != thirdPageCount {
 		return fmt.Errorf("unstable pagination: discovery/final/stability pass produced %d/%d/%d pages", firstPageCount, secondPageCount, thirdPageCount)
 	}
-	if err := replaceFile(candidatePath, outputPath); err != nil {
+	if project == nil {
+		if err := replaceFile(candidatePath, outputPath); err != nil {
+			return fmt.Errorf("atomically install PDF: %w", err)
+		}
+		return nil
+	}
+	overlaid, err := os.CreateTemp(filepath.Dir(candidatePath), ".cmdr-overlay-*.pdf")
+	if err != nil {
+		return fmt.Errorf("create page-number overlay PDF: %w", err)
+	}
+	overlaidPath := overlaid.Name()
+	if err := overlaid.Close(); err != nil {
+		_ = os.Remove(overlaidPath)
+		return fmt.Errorf("close page-number overlay PDF: %w", err)
+	}
+	if err := os.Remove(overlaidPath); err != nil {
+		return fmt.Errorf("prepare page-number overlay path: %w", err)
+	}
+	defer func() { _ = os.Remove(overlaidPath) }()
+	if err := applyPageNumberOverlay(project, candidatePath, overlaidPath); err != nil {
+		return fmt.Errorf("apply visible page numbers: %w", err)
+	}
+	if err := validatePDF(overlaidPath); err != nil {
+		return fmt.Errorf("invalid page-number overlaid PDF: %w", err)
+	}
+	if err := replaceFile(overlaidPath, outputPath); err != nil {
 		return fmt.Errorf("atomically install PDF: %w", err)
 	}
 	return nil

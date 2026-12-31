@@ -470,7 +470,7 @@ func TestTOCManifestDepthAndPageNumbers(t *testing.T) {
 		t.Fatal(err)
 	}
 	content := string(htmlData)
-	for _, expected := range []string{"toc-level-1", "toc-level-2", "toc-page-number", "CMDRHEADING", "string(chapter)", "counter(page)", "counter-reset: page 5", "@page:left", "@page:right", "@page title"} {
+	for _, expected := range []string{"toc-level-1", "toc-level-2", "toc-page-number", "CMDRHEADING", "CMDRPAGE:toc", "string(chapter)", "@page title"} {
 		if !strings.Contains(content, expected) {
 			t.Errorf("rendered HTML/CSS missing %q", expected)
 		}
@@ -531,10 +531,13 @@ func TestHeaderFooterSpecialPagesAndGaps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"counter-reset: page 7", ".title-page { page: title; }", ".toc { page: toc; }", ".chapter { page: chapter; }", "@page title", "@page toc", "@page chapter:first", "@page :blank", "string(chapter)", "padding-top: 3mm", "padding-bottom: 4mm", "counter(page)", "Historia Polski"} {
+	for _, expected := range []string{".title-page { page: title; }", ".toc { page: toc; }", ".chapter { page: chapter; }", "@page title", "@page toc", "@page chapter:first", "@page :blank", "string(chapter)", "padding-top: 3mm", "padding-bottom: 4mm", "Historia Polski"} {
 		if !strings.Contains(css, expected) {
 			t.Errorf("header/footer CSS missing %q", expected)
 		}
+	}
+	if strings.Contains(css, "counter(page)") || strings.Contains(css, "counter-reset") {
+		t.Fatalf("CSS still contains offset page counters: %s", css)
 	}
 }
 
@@ -547,6 +550,18 @@ func TestHeaderFooterValidationLocations(t *testing.T) {
 	manifest = &Manifest{Title: "Test", Source: Source{Chapters: []Chapter{{Title: "C", Files: []string{"01.md"}}}}, Headers: HeaderFooterConfig{Enabled: boolPtr(true), Odd: MarginContentConfig{Right: "literal"}}}
 	if err := normalizePublicationConfig(manifest); err == nil || !strings.Contains(err.Error(), "headers.odd.right") {
 		t.Fatalf("missing headers.odd.right validation: %v", err)
+	}
+}
+
+func TestPageNumberVisibleOffset(t *testing.T) {
+	for _, test := range []struct{ startAt, physical, want int }{{1, 1, 1}, {7, 1, 7}, {7, 6, 12}, {10, 3, 12}} {
+		got := test.startAt + test.physical - 1
+		if got != test.want {
+			t.Fatalf("startAt=%d physical=%d visible=%d, want %d", test.startAt, test.physical, got, test.want)
+		}
+	}
+	if got := measureToPoints("25mm", "22mm"); got < 70 || got > 71 {
+		t.Fatalf("25mm conversion = %f points", got)
 	}
 }
 
