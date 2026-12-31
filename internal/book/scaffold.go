@@ -123,19 +123,11 @@ func InitExisting(root, title string) (string, error) {
 	if title == "" {
 		title = filepath.Base(abs)
 	}
-	manifest := fmt.Sprintf(`title: %q
-language: pl-PL
-theme: technical
-styles:
-  - styles/code.css
-source:
-  chapters:
-    - title: %q
-      directory: %q
-output:
-  directory: output
-  filename: %q
-`, title, title, filepath.ToSlash(chapterDir), fileSlug(title)+".pdf")
+	manifest := renderManifestTemplate(ManifestTemplateOptions{
+		Title: title, Language: "pl-PL", Theme: "technical",
+		Filename: fileSlug(title) + ".pdf",
+		Chapters: []Chapter{{Title: title, Directory: chapterDir}},
+	})
 	if err := os.WriteFile(manifestPath, []byte(manifest), 0o644); err != nil {
 		return "", fmt.Errorf("write book manifest: %w", err)
 	}
@@ -169,17 +161,60 @@ output:
 	return manifestPath, nil
 }
 
-func makeManifest(options CreateOptions, title, language string) string {
-	return fmt.Sprintf(`# CMDR Book manifest. Chapter order is the order listed below.
-# Files inside a directory must start with numeric components (1-intro.md, 2.10-topic.md).
-# For a custom order, replace directory with an explicit project-relative files: list.
+type ManifestTemplateOptions struct {
+	Title    string
+	Subtitle string
+	Author   string
+	Language string
+	Theme    string
+	Filename string
+	Chapters []Chapter
+}
+
+func renderManifestTemplate(options ManifestTemplateOptions) string {
+	if options.Language == "" {
+		options.Language = "en-US"
+	}
+	if options.Theme == "" {
+		options.Theme = "technical"
+	}
+	if options.Filename == "" {
+		options.Filename = fileSlug(options.Title) + ".pdf"
+	}
+	var chapters strings.Builder
+	for i, chapter := range options.Chapters {
+		if i > 0 {
+			chapters.WriteByte('\n')
+		}
+		fmt.Fprintf(&chapters, "    - title: %q\n", chapter.Title)
+		if chapter.Directory != "" {
+			fmt.Fprintf(&chapters, "      directory: %q\n", filepath.ToSlash(chapter.Directory))
+		} else {
+			chapters.WriteString("      files:\n")
+			for _, name := range chapter.Files {
+				fmt.Fprintf(&chapters, "        - %q\n", filepath.ToSlash(name))
+			}
+		}
+	}
+	if chapters.Len() == 0 {
+		chapters.WriteString("    - title: Introduction\n      directory: \"chapters\"\n")
+	}
+	return fmt.Sprintf(`# CMDR Book manifest
+# All paths below are relative to this project's directory.
+# Profile: technical, academic, history, classic, modern
+# Compatibility alias: minimal -> modern
+# Change theme to use a different publication profile.
 title: %q
 subtitle: %q
 author: %q
 language: %q
 theme: %q
+
+# Add project-local stylesheets in styles/. code.css is included by default.
 styles:
   - styles/code.css
+
+# Page defaults. Remove or change these values to use your own layout.
 page:
   size: A4
   orientation: portrait
@@ -190,16 +225,18 @@ page:
     bottom: 22mm
     inside: 25mm
     outside: 18mm
+
+# Markdown sources. Directory files are sorted naturally when names start with numbers.
+# Alternative: replace directory with an explicit files list.
 source:
   chapters:
-    - title: Introduction
-      directory: chapters/01-introduction
-    - title: Main content
-      directory: chapters/02-main-content
+%s
+
+# Relative output directory and PDF filename.
 output:
   directory: output
   filename: %q
-`, title, options.Subtitle, options.Author, language, options.Template, fileSlug(title)+".pdf")
+`, options.Title, options.Subtitle, options.Author, options.Language, options.Theme, chapters.String(), options.Filename)
 }
 
 func fileSlug(value string) string {
@@ -366,3 +403,14 @@ pre {
   overflow-wrap: anywhere;
 }
 `
+
+func makeManifest(options CreateOptions, title, language string) string {
+	return renderManifestTemplate(ManifestTemplateOptions{
+		Title: title, Subtitle: options.Subtitle, Author: options.Author,
+		Language: language, Theme: options.Template,
+		Chapters: []Chapter{
+			{Title: "Introduction", Directory: "chapters/01-introduction"},
+			{Title: "Main content", Directory: "chapters/02-main-content"},
+		},
+	})
+}

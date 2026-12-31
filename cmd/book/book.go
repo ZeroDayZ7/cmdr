@@ -18,8 +18,29 @@ func NewBookCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "book",
 		Short: "Create and publish Markdown books",
-		Long:  "Create book projects, validate Markdown sources, preview a complete HTML edition, and build PDFs with headless Chromium.",
-		RunE:  func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+		Long: `Create and publish Markdown books from book.yaml.
+
+Publication profiles:
+  technical - technical documentation and programming books
+  academic  - scientific publications and formal typography
+  history   - historical books and source materials
+  classic   - traditional book layout
+  modern    - modern, minimalist publications
+  minimal   - compatibility alias for modern
+
+All settings are configured in book.yaml. Add project-local stylesheets with styles:
+for example styles/code.css. PDF builds use headless Chromium.
+
+Recommended workflow:
+  cmdr book check <project>
+  cmdr book preview <project> --open
+  cmdr book build <project>`,
+		Example: `  cmdr book create my-book --title "My Book" --template technical
+  cmdr book init . --title "Existing Markdown"
+  cmdr book check ./my-book
+  cmdr book preview ./my-book --open
+  cmdr book build ./my-book`,
+		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
 	cmd.AddCommand(newCreateCmd(), newInitCmd(), newCheckCmd(), newPreviewCmd(), newBuildCmd(), newInfoCmd())
 	return cmd
