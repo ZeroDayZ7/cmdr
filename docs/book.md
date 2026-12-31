@@ -36,7 +36,7 @@ The file is `<user-home>/.cmdr/book-config.yaml` on every supported platform (fo
 browser: 'C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe'
 ```
 
-Browser priority is `book build --browser`, the user-level `book.browser` module setting, `CHROME_BIN`, then automatic discovery in this order: Google Chrome, Brave, Microsoft Edge, Chromium. A configured path must refer to a regular executable file. If it is invalid, CMDR reports which setting failed and how to correct it rather than silently selecting another browser. When no path is configured, CMDR searches `PATH` and common platform installation locations; install one of the supported browsers if discovery fails. Linux headless execution uses `--no-sandbox` because some CI/container environments require it.
+Browser priority is `book build --browser`, the user-level `book.browser` module setting, `CHROME_BIN`, then automatic discovery in this order: Google Chrome, Brave, Microsoft Edge, Chromium. A configured path must refer to a regular executable file. If it is invalid, CMDR reports which setting failed and how to correct it rather than silently selecting another browser. When no path is configured, CMDR searches `PATH` and common platform installation locations; install one of the supported browsers if discovery fails. Linux headless execution keeps Chromium sandboxing enabled; CMDR does not disable sandboxing for convenience.
 
 ## Manifest
 
@@ -91,3 +91,51 @@ No content migration is needed. Run `cmdr book init "C:\\Users\\Neo\\Desktop\\WW
 ## Future work
 
 Page-numbered table-of-contents entries, bibliography/citation conventions, figure captions, additional theme presets, and direct VS Code commands can be developed later. The CMDR Tools extension can forward `book` arguments through its existing CLI resolver and process runner; rendering logic should remain in Go.
+
+## Page and typography manifest sections
+
+The new `page` and `typography` sections in the manifest allow for detailed control over the output PDF's layout and text styling. Here is an example configuration:
+
+```yaml
+page:
+  size: A4
+  orientation: portrait
+  mirrorMargins: true
+  binding: 5mm
+  margins:
+    top: 22mm
+    bottom: 22mm
+    inside: 25mm
+    outside: 18mm
+typography:
+  body:
+    font: Georgia
+    size: 10.5pt
+    lineHeight: 1.55
+    alignment: justify
+    paragraphSpacing: 6pt
+    firstLineIndent: 7mm
+  headings:
+    font: Arial
+    size: 20pt
+    color: "#176b87"
+  code:
+    font: "Cascadia Code"
+    size: 8.5pt
+layout:
+  breakBeforeChapter: true
+  keepHeadingsTogether: true
+  widows: 3
+  orphans: 3
+source:
+```
+
+### Compatibility with legacy format
+
+The legacy manifest format used a flat `format` section for page size and margins. The new structure is more flexible and separates concerns:
+
+- `page`: Controls page size, orientation, margins, and binding.
+- `typography`: Defines font styles and sizes for body text, headings, and code.
+- `layout`: Manages chapter breaks and heading visibility.
+
+Legacy projects using the `format` section continue to work. If `page` is also present, `page` takes precedence; otherwise `format` is normalized into the new page model.

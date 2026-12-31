@@ -166,10 +166,11 @@ language: %q
 theme: %q
 styles:
   - styles/code.css
-format:
-  mirrorMargins: true
-  pageSize: A4
+page:
+  size: A4
   orientation: portrait
+  mirrorMargins: true
+  binding: 0mm
   margins:
     top: 22mm
     bottom: 22mm

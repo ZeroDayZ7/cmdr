@@ -1,19 +1,30 @@
 package book
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/zerodayz7/cmdr/internal/globalconfig"
 )
 
-const ChromiumInstallHelp = "install Google Chrome, Brave, Microsoft Edge, or Chromium and ensure it is on PATH, set `cmdr config set book.browser <path>`, or pass `--browser <path>`"
+const (
+	ChromiumInstallHelp  = "install Google Chrome, Brave, Microsoft Edge, or Chromium and ensure it is on PATH, set `cmdr config set book.browser <path>`, or pass `--browser <path>`"
+	chromiumBuildTimeout = 2 * time.Minute
+)
 
+// FindBrowser searches for a browser executable in the following order:
+// 1. The explicit path provided by the user.
+// 2. The browser path configured in cmdr.
+// 3. The CHROME_BIN environment variable.
+// 4. The system PATH, searched for common browser executable names and locations.
 func FindBrowser(explicit string) (string, error) {
 	return FindBrowserWithConfig(explicit, "")
 }
@@ -164,9 +175,29 @@ func lookPath(name, pathValue, goos string) (string, error) {
 	return "", fmt.Errorf("%s was not found on PATH", name)
 }
 
+// BuildPDF generates a PDF from the provided HTML file using the specified browser.
+// It first searches for the browser executable, then validates and resolves the HTML and output paths.
+// If the output PDF already exists, it will return an error unless the force flag is set.
+// The function also ensures that the output directory exists.
 func BuildPDF(project *Project, htmlPath, outputPath, browser string, force bool) error {
+	ctx, cancel := context.WithTimeout(context.Background(), chromiumBuildTimeout)
+	defer cancel()
+	return BuildPDFContext(ctx, project, htmlPath, outputPath, browser, force)
+}
+
+// BuildPDFContext is similar to BuildPDF but accepts a context.Context parameter.
+// This allows the caller to control the cancellation and timeout of the PDF generation process.
+func BuildPDFContext(ctx context.Context, project *Project, htmlPath, outputPath, browser string, force bool) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, chromiumBuildTimeout)
+		defer cancel()
+	}
 	if strings.TrimSpace(browser) != "" {
-		return BuildPDFWithBrowser(project, htmlPath, outputPath, browser, "", force)
+		return BuildPDFWithBrowserContext(ctx, project, htmlPath, outputPath, browser, "", force)
 	}
 	configured, err := configuredBrowser()
 	if err != nil && !errors.Is(err, globalconfig.ErrKeyNotFound) {
@@ -175,14 +206,28 @@ func BuildPDF(project *Project, htmlPath, outputPath, browser string, force bool
 	if errors.Is(err, globalconfig.ErrKeyNotFound) {
 		configured = ""
 	}
-	return BuildPDFWithBrowser(project, htmlPath, outputPath, browser, configured, force)
+	return BuildPDFWithBrowserContext(ctx, project, htmlPath, outputPath, browser, configured, force)
 }
 
 func configuredBrowser() (string, error) {
 	return globalconfig.Get("book.browser")
 }
 
+// BuildPDFWithBrowser generates a PDF using the specified browser, either explicitly provided or configured globally.
+// It validates the project, HTML, and output paths, ensuring they are within the project directory and exist on the filesystem.
+// A temporary candidate PDF file is created and validated before being atomically renamed to the final output path.
 func BuildPDFWithBrowser(project *Project, htmlPath, outputPath, explicitBrowser, configuredBrowser string, force bool) error {
+	ctx, cancel := context.WithTimeout(context.Background(), chromiumBuildTimeout)
+	defer cancel()
+	return BuildPDFWithBrowserContext(ctx, project, htmlPath, outputPath, explicitBrowser, configuredBrowser, force)
+}
+
+// BuildPDFWithBrowserContext is similar to BuildPDFWithBrowser but accepts a context.Context parameter.
+// This allows the caller to control the cancellation and timeout of the PDF generation process.
+func BuildPDFWithBrowserContext(ctx context.Context, project *Project, htmlPath, outputPath, explicitBrowser, configuredBrowser string, force bool) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	executable, err := FindBrowserWithConfig(explicitBrowser, configuredBrowser)
 	if err != nil {
 		return err
@@ -193,15 +238,57 @@ func BuildPDFWithBrowser(project *Project, htmlPath, outputPath, explicitBrowser
 			return fmt.Errorf("resolve preview HTML path: %w", err)
 		}
 	}
+	if project != nil {
+		relHTML, err := filepath.Rel(project.Root, htmlPath)
+		if err != nil || relHTML == ".." || strings.HasPrefix(relHTML, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("HTML preview is outside the book directory: %s", htmlPath)
+		}
+		if _, err := ValidateProjectPath(project.Root, filepath.ToSlash(relHTML)); err != nil {
+			return fmt.Errorf("invalid preview HTML path: %w", err)
+		}
+	}
+	htmlInfo, err := os.Stat(htmlPath)
+	if err != nil {
+		return fmt.Errorf("access preview HTML: %w", err)
+	}
+	if !htmlInfo.Mode().IsRegular() {
+		return fmt.Errorf("preview HTML is not a regular file: %s", htmlPath)
+	}
+	resolvedHTML, err := filepath.EvalSymlinks(htmlPath)
+	if err != nil {
+		return fmt.Errorf("resolve preview HTML symlinks: %w", err)
+	}
+	htmlPath = resolvedHTML
+
 	if !filepath.IsAbs(outputPath) {
 		outputPath, err = filepath.Abs(outputPath)
 		if err != nil {
 			return fmt.Errorf("resolve PDF output path: %w", err)
 		}
 	}
-	if _, err := os.Stat(outputPath); err == nil && !force {
-		return fmt.Errorf("output PDF already exists: %s (use --force to replace it)", outputPath)
-	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+	if project != nil {
+		relOutput, err := filepath.Rel(project.Root, outputPath)
+		if err != nil || relOutput == ".." || strings.HasPrefix(relOutput, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("PDF output is outside the book directory: %s", outputPath)
+		}
+		validatedOutput, err := ValidateProjectPath(project.Root, filepath.ToSlash(relOutput))
+		if err != nil {
+			return fmt.Errorf("invalid PDF output path: %w", err)
+		}
+		outputPath = validatedOutput
+	}
+	if _, err := os.Lstat(outputPath); err == nil {
+		if !force {
+			return fmt.Errorf("output PDF already exists: %s (use --force to replace it)", outputPath)
+		}
+		outputInfo, err := os.Stat(outputPath)
+		if err != nil {
+			return fmt.Errorf("check existing PDF output: %w", err)
+		}
+		if !outputInfo.Mode().IsRegular() {
+			return fmt.Errorf("existing PDF output is not a regular file: %s", outputPath)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("check PDF output path: %w", err)
 	}
 	if err := os.MkdirAll(filepath.Dir(outputPath), 0o755); err != nil {
@@ -211,29 +298,105 @@ func BuildPDFWithBrowser(project *Project, htmlPath, outputPath, explicitBrowser
 	if err != nil {
 		return fmt.Errorf("resolve PDF output path: %w", err)
 	}
-	inputURL := "file://" + filepath.ToSlash(htmlPath)
-	if runtime.GOOS == "windows" {
-		inputURL = "file:///" + filepath.ToSlash(htmlPath)
+
+	candidate, err := os.CreateTemp(filepath.Dir(outputPath), ".cmdr-candidate-*.pdf")
+	if err != nil {
+		return fmt.Errorf("create candidate PDF: %w", err)
 	}
-	args := []string{"--headless", "--disable-gpu", "--no-first-run", "--no-pdf-header-footer", "--print-to-pdf=" + outputPath, inputURL}
-	if runtime.GOOS != "windows" {
-		args = append([]string{"--no-sandbox"}, args...)
+	candidatePath := candidate.Name()
+	if err := candidate.Close(); err != nil {
+		_ = os.Remove(candidatePath)
+		return fmt.Errorf("close candidate PDF: %w", err)
 	}
-	command := exec.Command(executable, args...)
+	if err := os.Remove(candidatePath); err != nil {
+		return fmt.Errorf("prepare candidate PDF path: %w", err)
+	}
+	defer func() { _ = os.Remove(candidatePath) }()
+
+	inputURL, err := localFileURL(htmlPath)
+	if err != nil {
+		return fmt.Errorf("construct preview HTML URL: %w", err)
+	}
+	args := []string{"--headless", "--disable-gpu", "--no-first-run", "--no-pdf-header-footer", "--print-to-pdf=" + candidatePath, inputURL}
+	if err := runChromium(ctx, executable, args); err != nil {
+		return err
+	}
+	if err := validatePDF(candidatePath); err != nil {
+		return fmt.Errorf("chromium produced an invalid PDF: %w", err)
+	}
+	if err := replaceFile(candidatePath, outputPath); err != nil {
+		return fmt.Errorf("atomically install PDF: %w", err)
+	}
+	return nil
+}
+
+func localFileURL(path string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", err
+	}
+	slash := filepath.ToSlash(resolved)
+	if runtime.GOOS == "windows" && len(slash) >= 2 && slash[1] == ':' {
+		slash = "/" + slash
+	}
+	parsed := url.URL{Scheme: "file", Path: slash}
+	return parsed.String(), nil
+}
+
+func validatePDF(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("PDF was not created at %s: %w", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("PDF is not a regular file: %s", path)
+	}
+	if info.Size() < 5 {
+		return fmt.Errorf("PDF is too small: %d bytes", info.Size())
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = file.Close() }()
+	header := make([]byte, 5)
+	if _, err := file.Read(header); err != nil {
+		return fmt.Errorf("read PDF header: %w", err)
+	}
+	if string(header) != "%PDF-" {
+		return fmt.Errorf("missing %%PDF- header")
+	}
+	footerSize := int64(1024)
+	if info.Size() < footerSize {
+		footerSize = info.Size()
+	}
+	footer := make([]byte, footerSize)
+	if _, err := file.ReadAt(footer, info.Size()-footerSize); err != nil {
+		return fmt.Errorf("read PDF footer: %w", err)
+	}
+	if !strings.Contains(string(footer), "%%EOF") {
+		return fmt.Errorf("missing PDF EOF marker")
+	}
+	return nil
+}
+
+func runChromium(ctx context.Context, executable string, args []string) error {
+	command := exec.CommandContext(ctx, executable, args...)
+	prepareChromiumProcess(command)
+	command.WaitDelay = 5 * time.Second
 	output, err := command.CombinedOutput()
 	if err != nil {
 		message := strings.TrimSpace(string(output))
+		if ctx.Err() == context.DeadlineExceeded {
+			return fmt.Errorf("chromium PDF generation timed out after %s", chromiumBuildTimeout)
+		}
+		if ctx.Err() == context.Canceled {
+			return errors.New("chromium PDF generation canceled")
+		}
 		if message != "" {
 			return fmt.Errorf("chromium PDF generation failed: %w: %s", err, message)
 		}
 		return fmt.Errorf("chromium PDF generation failed: %w", err)
-	}
-	info, err := os.Stat(outputPath)
-	if err != nil {
-		return fmt.Errorf("chromium completed but PDF was not created at %s: %w", outputPath, err)
-	}
-	if info.Size() == 0 {
-		return fmt.Errorf("chromium created an empty PDF: %s", outputPath)
 	}
 	return nil
 }

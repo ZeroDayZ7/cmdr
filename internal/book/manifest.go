@@ -15,15 +15,66 @@ import (
 const ManifestName = "book.yaml"
 
 type Manifest struct {
-	Title    string     `yaml:"title"`
-	Subtitle string     `yaml:"subtitle,omitempty"`
-	Author   string     `yaml:"author,omitempty"`
-	Language string     `yaml:"language,omitempty"`
-	Theme    string     `yaml:"theme,omitempty"`
-	Styles   []string   `yaml:"styles,omitempty"`
-	Format   PageFormat `yaml:"format,omitempty"`
-	Source   Source     `yaml:"source"`
-	Output   Output     `yaml:"output,omitempty"`
+	Title      string           `yaml:"title"`
+	Subtitle   string           `yaml:"subtitle,omitempty"`
+	Author     string           `yaml:"author,omitempty"`
+	Language   string           `yaml:"language,omitempty"`
+	Theme      string           `yaml:"theme,omitempty"`
+	Styles     []string         `yaml:"styles,omitempty"`
+	Format     PageFormat       `yaml:"format,omitempty"`
+	Page       PageConfig       `yaml:"page,omitempty"`
+	Typography TypographyConfig `yaml:"typography,omitempty"`
+	Layout     LayoutConfig     `yaml:"layout,omitempty"`
+	Source     Source           `yaml:"source"`
+	Output     Output           `yaml:"output,omitempty"`
+}
+
+type PageConfig struct {
+	Size          string  `yaml:"size,omitempty"`
+	Width         string  `yaml:"width,omitempty"`
+	Height        string  `yaml:"height,omitempty"`
+	Orientation   string  `yaml:"orientation,omitempty"`
+	MirrorMargins bool    `yaml:"mirrorMargins,omitempty"`
+	Binding       string  `yaml:"binding,omitempty"`
+	Margins       Margins `yaml:"margins,omitempty"`
+}
+
+type TypographyConfig struct {
+	Body     BodyTypography    `yaml:"body,omitempty"`
+	Headings HeadingTypography `yaml:"headings,omitempty"`
+	Code     CodeTypography    `yaml:"code,omitempty"`
+}
+
+type BodyTypography struct {
+	Font             string `yaml:"font,omitempty"`
+	Size             string `yaml:"size,omitempty"`
+	LineHeight       string `yaml:"lineHeight,omitempty"`
+	Alignment        string `yaml:"alignment,omitempty"`
+	ParagraphSpacing string `yaml:"paragraphSpacing,omitempty"`
+	FirstLineIndent  string `yaml:"firstLineIndent,omitempty"`
+	Hyphenation      *bool  `yaml:"hyphenation,omitempty"`
+}
+
+type HeadingTypography struct {
+	Font          string `yaml:"font,omitempty"`
+	Size          string `yaml:"size,omitempty"`
+	LineHeight    string `yaml:"lineHeight,omitempty"`
+	Color         string `yaml:"color,omitempty"`
+	SpacingBefore string `yaml:"spacingBefore,omitempty"`
+	SpacingAfter  string `yaml:"spacingAfter,omitempty"`
+}
+
+type CodeTypography struct {
+	Font       string `yaml:"font,omitempty"`
+	Size       string `yaml:"size,omitempty"`
+	LineHeight string `yaml:"lineHeight,omitempty"`
+}
+
+type LayoutConfig struct {
+	BreakBeforeChapter   bool `yaml:"breakBeforeChapter,omitempty"`
+	KeepHeadingsTogether bool `yaml:"keepHeadingsTogether,omitempty"`
+	Widows               int  `yaml:"widows,omitempty"`
+	Orphans              int  `yaml:"orphans,omitempty"`
 }
 
 type PageFormat struct {
@@ -133,22 +184,6 @@ func validateManifest(manifest *Manifest) error {
 	if manifest.Language == "" {
 		manifest.Language = "en-US"
 	}
-	if manifest.Format.PageSize == "" {
-		manifest.Format.PageSize = "A4"
-	}
-	switch strings.ToUpper(manifest.Format.PageSize) {
-	case "A4", "A5", "LETTER", "LEGAL":
-	default:
-		return fmt.Errorf("unsupported format.pageSize %q (supported: A4, A5, Letter, Legal)", manifest.Format.PageSize)
-	}
-	if manifest.Format.Orientation == "" {
-		manifest.Format.Orientation = "portrait"
-	}
-	switch strings.ToLower(manifest.Format.Orientation) {
-	case "portrait", "landscape":
-	default:
-		return fmt.Errorf("unsupported format.orientation %q", manifest.Format.Orientation)
-	}
 	for i, chapter := range manifest.Source.Chapters {
 		if strings.TrimSpace(chapter.Title) == "" {
 			return fmt.Errorf("source.chapters[%d].title is required", i)
@@ -168,6 +203,9 @@ func validateManifest(manifest *Manifest) error {
 	}
 	if !strings.EqualFold(filepath.Ext(manifest.Output.Filename), ".pdf") {
 		return fmt.Errorf("output.filename must end with .pdf: %q", manifest.Output.Filename)
+	}
+	if err := normalizePublicationConfig(manifest); err != nil {
+		return err
 	}
 	return nil
 }
@@ -239,6 +277,16 @@ func resolveMarkdownFiles(root string, chapters []Chapter) ([]MarkdownFile, erro
 	return files, nil
 }
 
+// ValidateProjectPath resolves name relative to root and rejects absolute paths,
+// escaped paths, and paths that resolve outside the project through symlinks.
+func ValidateProjectPath(root, name string) (string, error) {
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return "", fmt.Errorf("resolve book directory: %w", err)
+	}
+	return projectPath(absRoot, name)
+}
+
 func projectPath(root, name string) (string, error) {
 	if strings.TrimSpace(name) == "" {
 		return "", errors.New("path must not be empty")
@@ -282,4 +330,12 @@ func verifyWithinRoot(root, path string) error {
 		}
 		probe = parent
 	}
+}
+
+func pathWithin(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }

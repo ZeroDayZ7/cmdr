@@ -1,11 +1,14 @@
 package book
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSortMarkdownNamesNaturalNumeric(t *testing.T) {
@@ -179,6 +182,277 @@ func TestInitExistingDoesNotOverwriteStyles(t *testing.T) {
 	}
 	if _, err := LoadProject(filepath.Dir(manifestPath)); err != nil {
 		t.Fatalf("initialized project failed to load: %v", err)
+	}
+}
+
+func TestExternalResourcesAndUnsafeCSSAreRejected(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "chapters", "01-chapter.md"), "# Test\n\n![remote](https://example.com/image.png)\n")
+	writeFile(t, filepath.Join(root, "book.yaml"), "title: Test\nsource:\n  chapters:\n    - title: Test\n      directory: chapters\n")
+	project, err := LoadProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := RenderHTML(project, RenderOptions{}); err == nil || !strings.Contains(err.Error(), "external image") {
+		t.Fatalf("external image was not rejected: %v", err)
+	}
+
+	for name, css := range map[string]string{
+		"import":        "@import url(https://example.com/theme.css);",
+		"style-close":   "body { color: red; }</style><script>alert(1)</script>",
+		"http-font":     "@font-face { src: url(https://example.com/font.woff2) }",
+		"protocol-font": "@font-face { src: url(//example.com/font.woff2) }",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := validateEmbeddedCSS([]byte(css)); err == nil {
+				t.Fatalf("unsafe CSS was accepted: %s", css)
+			}
+		})
+	}
+}
+
+func TestProjectPathRejectsTraversalAndSymlinks(t *testing.T) {
+	root := t.TempDir()
+	if _, err := ValidateProjectPath(root, "../outside.pdf"); err == nil {
+		t.Fatal("path traversal was accepted")
+	}
+	outside := t.TempDir()
+	link := filepath.Join(root, "escape")
+	if err := os.Symlink(outside, link); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skip("symlink creation is unavailable")
+		}
+		t.Fatal(err)
+	}
+	if _, err := ValidateProjectPath(root, "escape/output.pdf"); err == nil {
+		t.Fatal("symlink escape was accepted")
+	}
+}
+
+func TestLocalFileURLEscapesSpecialCharacters(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "book #1.html")
+	writeFile(t, path, "<html></html>")
+	got, err := localFileURL(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(got, "file:") || strings.Contains(got, " ") || strings.Contains(got, "#") {
+		t.Fatalf("invalid escaped file URL: %q", got)
+	}
+}
+
+func TestValidatePDFAndAtomicReplace(t *testing.T) {
+	dir := t.TempDir()
+	valid := filepath.Join(dir, "valid.pdf")
+	writeFile(t, valid, "%PDF-1.7\n% payload\n%%EOF")
+	if err := validatePDF(valid); err != nil {
+		t.Fatalf("valid PDF rejected: %v", err)
+	}
+
+	corrupt := filepath.Join(dir, "corrupt.pdf")
+	writeFile(t, corrupt, "not a pdf")
+	if err := validatePDF(corrupt); err == nil {
+		t.Fatal("corrupt PDF was accepted")
+	}
+
+	old := filepath.Join(dir, "old.pdf")
+	writeFile(t, old, "%PDF-1.4\nold\n%%EOF")
+	if err := replaceFile(valid, old); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "%PDF-1.7\n% payload\n%%EOF" {
+		t.Fatalf("atomic replacement wrote unexpected content: %q", data)
+	}
+}
+
+func TestRunChromiumInvalidExitCancellationAndTimeout(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires POSIX shell fixtures")
+	}
+	dir := t.TempDir()
+	invalid := filepath.Join(dir, "invalid-browser")
+	writeFile(t, invalid, "#!/bin/sh\nexit 7\n")
+	if err := os.Chmod(invalid, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := runChromium(context.Background(), invalid, nil); err == nil || !strings.Contains(err.Error(), "chromium PDF generation failed") {
+		t.Fatalf("invalid exit code was not propagated: %v", err)
+	}
+
+	longRunning := filepath.Join(dir, "slow-browser")
+	writeFile(t, longRunning, "#!/bin/sh\nsleep 30\n")
+	if err := os.Chmod(longRunning, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := runChromium(ctx, longRunning, nil); err == nil || !strings.Contains(err.Error(), "canceled") {
+		t.Fatalf("cancellation was not propagated: %v", err)
+	}
+
+	ctx, cancel = context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if err := runChromium(ctx, longRunning, nil); err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Fatalf("timeout was not propagated: %v", err)
+	}
+}
+
+func TestFailedChromiumBuildPreservesExistingPDF(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires POSIX shell fixture")
+	}
+	dir := t.TempDir()
+	browser := filepath.Join(dir, "failed-browser")
+	writeFile(t, browser, "#!/bin/sh\nexit 9\n")
+	if err := os.Chmod(browser, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	html := filepath.Join(dir, "book.html")
+	writeFile(t, html, "<html><body>test</body></html>")
+	output := filepath.Join(dir, "book.pdf")
+	original := "%PDF-1.4\nold valid marker\n%%EOF"
+	writeFile(t, output, original)
+	project := &Project{Root: dir}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := BuildPDFWithBrowserContext(ctx, project, html, output, browser, "", true); err == nil {
+		t.Fatal("failed Chromium build returned success")
+	}
+	data, err := os.ReadFile(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != original {
+		t.Fatalf("existing PDF changed after failed build: %q", data)
+	}
+}
+
+func TestLegacyManifestNormalizesToPublicationPage(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "book.yaml"), "title: Legacy\nformat:\n  pageSize: A5\n  orientation: landscape\n  mirrorMargins: true\n  margins:\n    top: 18mm\n    bottom: 20mm\n    inside: 24mm\n    outside: 16mm\nsource:\n  chapters:\n    - title: Chapter\n      files:\n        - 01-chapter.md\n")
+	writeFile(t, filepath.Join(root, "01-chapter.md"), "# Rozdział\n")
+	project, err := LoadProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if project.Manifest.Page.Size != "A5" || project.Manifest.Page.Orientation != "landscape" {
+		t.Fatalf("legacy page not normalized: %+v", project.Manifest.Page)
+	}
+}
+
+func TestPublicationPageFormatsAndMargins(t *testing.T) {
+	for _, size := range []string{"A4", "A5", "B5", "Letter"} {
+		t.Run(size, func(t *testing.T) {
+			manifest := &Manifest{Title: "Test", Source: Source{Chapters: []Chapter{{Title: "C", Files: []string{"01.md"}}}}, Page: PageConfig{Size: size, Orientation: "portrait", MirrorMargins: true, Margins: Margins{Top: "20mm", Bottom: "18mm", Inside: "24mm", Outside: "15mm"}, Binding: "5mm"}}
+			if err := normalizePublicationConfig(manifest); err != nil {
+				t.Fatal(err)
+			}
+			css, err := pageRulesForPublication(manifest.Page)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(css, "@page") || !strings.Contains(css, "@page :left") || !strings.Contains(css, "@page :right") || !strings.Contains(css, "calc(24mm + 5mm)") {
+				t.Fatalf("page rules missing parity or binding: %s", css)
+			}
+		})
+	}
+}
+
+func TestCustomPageAndInvalidPublicationValues(t *testing.T) {
+	manifest := &Manifest{Title: "Test", Source: Source{Chapters: []Chapter{{Title: "C", Files: []string{"01.md"}}}}, Page: PageConfig{Size: "custom", Width: "148mm", Height: "210mm", Orientation: "landscape", Margins: Margins{Top: "12mm", Bottom: "12mm", Left: "18mm", Right: "12mm"}}}
+	if err := normalizePublicationConfig(manifest); err != nil {
+		t.Fatal(err)
+	}
+	css, err := pageRulesForPublication(manifest.Page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(css, "148mm 210mm") {
+		t.Fatalf("custom dimensions missing: %s", css)
+	}
+
+	invalid := []PageConfig{
+		{Size: "A3"},
+		{Size: "custom", Width: "148mm"},
+		{Size: "A4", Orientation: "square"},
+		{Size: "A4", Margins: Margins{Top: "red"}},
+	}
+	for i, page := range invalid {
+		candidate := &Manifest{Title: "Test", Source: Source{Chapters: []Chapter{{Title: "C", Files: []string{"01.md"}}}}, Page: page}
+		if err := normalizePublicationConfig(candidate); err == nil {
+			t.Fatalf("invalid page case %d was accepted: %+v", i, page)
+		}
+	}
+}
+
+func TestTypographyRenderingAndLocalFonts(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "styles", "technical.css"), "body { background: white; }\n")
+	fontDir := filepath.Join(root, "assets", "fonts")
+	writeFile(t, filepath.Join(fontDir, "body.ttf"), "TTF fixture")
+	writeFile(t, filepath.Join(fontDir, "heading.otf"), "OTF fixture")
+	writeFile(t, filepath.Join(fontDir, "code.ttf"), "CODE fixture")
+	writeFile(t, filepath.Join(root, "01.md"), "# Zażółć gęślą jaźń\n\nTekst Unicode: ąćęłńóśźż.\n\n```go\npackage main\n```\n")
+	writeFile(t, filepath.Join(root, "book.yaml"), "title: Polska książka\nlanguage: pl-PL\ntheme: technical\npage:\n  size: A5\n  orientation: portrait\n  mirrorMargins: true\n  binding: 4mm\n  margins:\n    top: 18mm\n    bottom: 18mm\n    inside: 22mm\n    outside: 16mm\ntypography:\n  body:\n    font: assets/fonts/body.ttf\n    size: 10.5pt\n    lineHeight: 1.55\n    alignment: justify\n    paragraphSpacing: 6pt\n    firstLineIndent: 7mm\n  headings:\n    font: assets/fonts/heading.otf\n    size: 20pt\n    lineHeight: 1.2\n    color: \"#176b87\"\n    spacingBefore: 12pt\n    spacingAfter: 8pt\n  code:\n    font: assets/fonts/code.ttf\n    size: 8.5pt\nsource:\n  chapters:\n    - title: Rozdział\n      files:\n        - 01.md\n")
+	project, err := LoadProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	htmlData, _, err := RenderHTML(project, RenderOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(htmlData)
+	for _, expected := range []string{"font-family: \"CMDR Body\"", "font-family: \"CMDR Heading\"", "font-family: \"CMDR Code\"", "font-size: 10.5pt", "text-align: justify", "text-indent: 7mm", "Zażółć gęślą jaźń", "data:font/ttf;base64", "data:font/otf;base64", "@page { size: A5 portrait"} {
+		if !strings.Contains(content, expected) {
+			t.Errorf("rendered HTML missing %q", expected)
+		}
+	}
+}
+
+func TestManifestPageRulesOverrideThemePageConflict(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "styles", "conflict.css"), "@page { size: Letter landscape; margin: 50mm; }\nbody { color: red; }")
+	writeFile(t, filepath.Join(root, "01.md"), "# Test\n")
+	writeFile(t, filepath.Join(root, "book.yaml"), "title: Test\ntheme: conflict\npage:\n  size: B5\n  orientation: portrait\n  margins:\n    top: 10mm\n    bottom: 11mm\n    left: 12mm\n    right: 13mm\nsource:\n  chapters:\n    - title: Test\n      files:\n        - 01.md\n")
+	project, err := LoadProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	htmlData, _, err := RenderHTML(project, RenderOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(htmlData)
+	themeIndex := strings.Index(content, "@page { size: Letter landscape")
+	manifestIndex := strings.LastIndex(content, "@page { size: B5 portrait")
+	if themeIndex < 0 || manifestIndex <= themeIndex {
+		t.Fatalf("manifest page rules did not override theme: %s", content)
+	}
+}
+
+func TestInvalidTypographyAndExternalFont(t *testing.T) {
+	invalidAlignment := &Manifest{Title: "Test", Source: Source{Chapters: []Chapter{{Title: "C", Files: []string{"01.md"}}}}, Typography: TypographyConfig{Body: BodyTypography{Alignment: "diagonal"}}}
+	if err := normalizePublicationConfig(invalidAlignment); err == nil {
+		t.Fatal("invalid alignment was accepted")
+	}
+
+	invalidFont := &Manifest{Title: "Test", Source: Source{Chapters: []Chapter{{Title: "C", Files: []string{"01.md"}}}}, Typography: TypographyConfig{Body: BodyTypography{Font: "https://example.com/font.ttf"}}}
+	if err := normalizePublicationConfig(invalidFont); err == nil {
+		t.Fatal("external font was accepted")
+	}
+
+	missingFont := &Manifest{Title: "Test", Source: Source{Chapters: []Chapter{{Title: "C", Files: []string{"01.md"}}}}, Typography: TypographyConfig{Body: BodyTypography{Font: "assets/fonts/missing.ttf"}}}
+	if err := normalizePublicationConfig(missingFont); err != nil {
+		t.Fatal(err)
+	}
+	project := &Project{Root: t.TempDir(), Manifest: *missingFont}
+	if _, err := generateTypographyCSS(project); err == nil {
+		t.Fatal("missing local font was not reported during rendering")
 	}
 }
 

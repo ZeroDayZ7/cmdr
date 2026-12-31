@@ -40,9 +40,6 @@ type RenderOptions struct {
 	Theme string
 }
 
-var cssURLPattern = regexp.MustCompile(`(?i)url\(\s*['"]?([^)'"\s]+)['"]?\s*\)`)
-var cssImportPattern = regexp.MustCompile(`(?i)@import\s+`)
-
 func Check(root string) (CheckResult, error) {
 	project, err := LoadProject(root)
 	if err != nil {
@@ -130,9 +127,17 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 		return nil, result, err
 	}
 	result.Stylesheets = count
-	pageCSS, err := pageRules(project.Manifest.Format)
+	pageCSS, err := pageRulesForPublication(project.Manifest.Page)
 	if err != nil {
 		return nil, result, err
+	}
+	typographyCSS, err := generateTypographyCSS(project)
+	if err != nil {
+		return nil, result, err
+	}
+	combinedCSS := highlightCSS.String() + "\n" + styles + "\n" + typographyCSS + "\n" + pageCSS
+	if err := validateEmbeddedCSS([]byte(combinedCSS)); err != nil {
+		return nil, result, fmt.Errorf("generated CSS: %w", err)
 	}
 	var out strings.Builder
 	out.WriteString("<!doctype html>\n<html lang=\"")
@@ -140,11 +145,13 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 	out.WriteString("\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
 	fmt.Fprintf(&out, "<title>%s</title>\n", html.EscapeString(project.Manifest.Title))
 	out.WriteString("<style>")
-	out.WriteString(pageCSS)
-	out.WriteByte('\n')
 	out.WriteString(highlightCSS.String())
 	out.WriteByte('\n')
 	out.WriteString(styles)
+	out.WriteByte('\n')
+	out.WriteString(typographyCSS)
+	out.WriteByte('\n')
+	out.WriteString(pageCSS)
 	out.WriteString("</style>\n</head>\n<body>\n")
 	fmt.Fprintf(&out, `<header class="title-page"><p class="eyebrow">%s</p><h1>%s</h1>`, html.EscapeString(strings.ToUpper(project.Manifest.Language)), html.EscapeString(project.Manifest.Title))
 	if project.Manifest.Subtitle != "" {
@@ -169,7 +176,7 @@ func resolveImage(root, markdownPath, destination string) (string, error) {
 		return "", fmt.Errorf("invalid image reference %q: %w", destination, err)
 	}
 	if parsed.Scheme != "" || strings.HasPrefix(destination, "//") {
-		return destination, nil
+		return "", fmt.Errorf("external image references are not allowed: %s", destination)
 	}
 	name, err := url.PathUnescape(parsed.Path)
 	if err != nil {
@@ -227,8 +234,8 @@ func loadStyles(project *Project, themeOverride string) (string, int, error) {
 		if err != nil {
 			return "", 0, fmt.Errorf("read stylesheet %s: %w", name, err)
 		}
-		if cssImportPattern.Match(content) {
-			return "", 0, fmt.Errorf("stylesheet %s uses @import; combine the imported rules into a project stylesheet", name)
+		if err := validateEmbeddedCSS(content); err != nil {
+			return "", 0, fmt.Errorf("stylesheet %s: %w", name, err)
 		}
 		content, err = embedCSSResources(project.Root, filepath.Dir(path), content)
 		if err != nil {
@@ -241,53 +248,204 @@ func loadStyles(project *Project, themeOverride string) (string, int, error) {
 	return result.String(), len(styles), nil
 }
 
+func validateEmbeddedCSS(css []byte) error {
+	lower := strings.ToLower(string(css))
+	if strings.Contains(lower, "</style") {
+		return fmt.Errorf("CSS must not contain a closing style element")
+	}
+	for i := 0; i < len(css); {
+		if css[i] == '/' && i+1 < len(css) && css[i+1] == '*' {
+			if end := cssCommentEnd(css, i+2); end >= 0 {
+				i = end
+				continue
+			}
+			return fmt.Errorf("unterminated CSS comment")
+		}
+		if css[i] == '\'' || css[i] == '"' {
+			end, ok := cssStringEnd(css, i)
+			if !ok {
+				return fmt.Errorf("unterminated CSS string")
+			}
+			i = end
+			continue
+		}
+		if hasCSSIdentifier(css, i, "@import") {
+			return fmt.Errorf("@import is not allowed; combine stylesheets into project-local CSS")
+		}
+		if hasCSSIdentifier(css, i, "url(") {
+			end, value, ok := cssURLAt(css, i)
+			if !ok {
+				return fmt.Errorf("malformed CSS url() resource")
+			}
+			if err := validateCSSResource(value); err != nil {
+				return err
+			}
+			i = end
+			continue
+		}
+		i++
+	}
+	return nil
+}
+
+func cssCommentEnd(css []byte, start int) int {
+	for i := start; i+1 < len(css); i++ {
+		if css[i] == '*' && css[i+1] == '/' {
+			return i + 2
+		}
+	}
+	return -1
+}
+
+func cssStringEnd(css []byte, start int) (int, bool) {
+	quote := css[start]
+	escaped := false
+	for i := start + 1; i < len(css); i++ {
+		if escaped {
+			escaped = false
+			continue
+		}
+		if css[i] == '\\' {
+			escaped = true
+			continue
+		}
+		if css[i] == quote {
+			return i + 1, true
+		}
+	}
+	return start, false
+}
+
+func hasCSSIdentifier(css []byte, start int, ident string) bool {
+	if start+len(ident) > len(css) {
+		return false
+	}
+	if !strings.EqualFold(string(css[start:start+len(ident)]), ident) {
+		return false
+	}
+	if start > 0 {
+		previous := css[start-1]
+		if (previous >= 'a' && previous <= 'z') || (previous >= 'A' && previous <= 'Z') || (previous >= '0' && previous <= '9') || previous == '-' || previous == '_' {
+			return false
+		}
+	}
+	return true
+}
+
+func cssURLAt(css []byte, start int) (int, string, bool) {
+	i := start + len("url(")
+	for i < len(css) {
+		if css[i] == '\'' || css[i] == '"' {
+			end, ok := cssStringEnd(css, i)
+			if !ok {
+				return start, "", false
+			}
+			i = end
+			continue
+		}
+		if css[i] == ')' {
+			value := strings.TrimSpace(string(css[start+len("url(") : i]))
+			if len(value) >= 2 && ((value[0] == '\'' && value[len(value)-1] == '\'') || (value[0] == '"' && value[len(value)-1] == '"')) {
+				value = value[1 : len(value)-1]
+			}
+			return i + 1, strings.TrimSpace(value), true
+		}
+		i++
+	}
+	return start, "", false
+}
+
+func validateCSSResource(value string) error {
+	if value == "" {
+		return fmt.Errorf("CSS url() resource must not be empty")
+	}
+	if strings.HasPrefix(value, "#") {
+		return nil
+	}
+	if strings.HasPrefix(value, "data:font/ttf;base64,") || strings.HasPrefix(value, "data:font/otf;base64,") {
+		return nil
+	}
+	parsed, err := url.Parse(value)
+	if err != nil {
+		return fmt.Errorf("invalid CSS resource %q: %w", value, err)
+	}
+	if parsed.Scheme != "" || strings.HasPrefix(value, "//") {
+		return fmt.Errorf("external CSS resource is not allowed: %s", value)
+	}
+	return nil
+}
+
 func embedCSSResources(root, base string, css []byte) ([]byte, error) {
-	var firstErr error
-	out := cssURLPattern.ReplaceAllFunc(css, func(match []byte) []byte {
-		if firstErr != nil {
-			return match
+	if err := validateEmbeddedCSS(css); err != nil {
+		return nil, err
+	}
+	var out bytes.Buffer
+	last := 0
+	for i := 0; i < len(css); {
+		if css[i] == '/' && i+1 < len(css) && css[i+1] == '*' {
+			end := cssCommentEnd(css, i+2)
+			if end < 0 {
+				return nil, fmt.Errorf("unterminated CSS comment")
+			}
+			i = end
+			continue
 		}
-		parts := cssURLPattern.FindSubmatch(match)
-		if len(parts) < 2 {
-			return match
+		if css[i] == '\'' || css[i] == '"' {
+			end, ok := cssStringEnd(css, i)
+			if !ok {
+				return nil, fmt.Errorf("unterminated CSS string")
+			}
+			i = end
+			continue
 		}
-		value := string(parts[1])
+		if !hasCSSIdentifier(css, i, "url(") {
+			i++
+			continue
+		}
+		end, value, ok := cssURLAt(css, i)
+		if !ok {
+			return nil, fmt.Errorf("malformed CSS url() resource")
+		}
+		if strings.HasPrefix(value, "#") {
+			i = end
+			continue
+		}
+		if strings.HasPrefix(value, "data:font/ttf;base64,") || strings.HasPrefix(value, "data:font/otf;base64,") {
+			i = end
+			continue
+		}
 		parsed, err := url.Parse(value)
 		if err != nil {
-			firstErr = err
-			return match
-		}
-		if parsed.Scheme != "" || strings.HasPrefix(value, "//") || strings.HasPrefix(value, "#") {
-			return match
+			return nil, fmt.Errorf("invalid CSS resource %q: %w", value, err)
 		}
 		name, err := url.PathUnescape(parsed.Path)
 		if err != nil {
-			firstErr = err
-			return match
+			return nil, fmt.Errorf("invalid CSS resource path %q: %w", value, err)
 		}
 		path := filepath.Clean(filepath.Join(base, filepath.FromSlash(strings.ReplaceAll(name, `\`, "/"))))
 		relative, err := filepath.Rel(root, path)
 		if err != nil {
-			firstErr = err
-			return match
+			return nil, err
 		}
 		path, err = projectPath(root, filepath.ToSlash(relative))
 		if err != nil {
-			firstErr = fmt.Errorf("CSS resource %q: %w", value, err)
-			return match
+			return nil, fmt.Errorf("CSS resource %q: %w", value, err)
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
-			firstErr = fmt.Errorf("missing CSS resource %q: %w", value, err)
-			return match
+			return nil, fmt.Errorf("missing CSS resource %q: %w", value, err)
 		}
 		mediaType := mime.TypeByExtension(filepath.Ext(path))
 		if mediaType == "" {
 			mediaType = "application/octet-stream"
 		}
-		return []byte("url(data:" + mediaType + ";base64," + base64.StdEncoding.EncodeToString(data) + ")")
-	})
-	return out, firstErr
+		out.Write(css[last:i])
+		fmt.Fprintf(&out, "url(data:%s;base64,%s)", mediaType, base64.StdEncoding.EncodeToString(data))
+		last = end
+		i = end
+	}
+	out.Write(css[last:])
+	return out.Bytes(), nil
 }
 
 func pageRules(format PageFormat) (string, error) {
@@ -298,7 +456,7 @@ func pageRules(format PageFormat) (string, error) {
 	case "LEGAL":
 		pageSize = "Legal"
 	}
-	validMeasure := regexp.MustCompile(`^[0-9]+(?:\.[0-9]+)?(?:mm|cm|in|px|pt)$`)
+	validMeasure := regexp.MustCompile(`^[0-9]+(?:\\.[0-9]+)?(?:mm|cm|in|px|pt)$`)
 	get := func(value, fallback string) (string, error) {
 		if value == "" {
 			value = fallback
@@ -326,7 +484,7 @@ func pageRules(format PageFormat) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("@page { size: %s %s; margin: %s %s %s %s; }\n@page :left { margin-left: %s; margin-right: %s; }\n@page :right { margin-left: %s; margin-right: %s; }\n", pageSize, orientation, top, outside, bottom, inside, outside, inside, inside, outside), nil
+		return fmt.Sprintf("@page { size: %s %s; margin: %s %s %s %s; }\\n@page :left { margin-left: %s; margin-right: %s; }\\n@page :right { margin-left: %s; margin-right: %s; }\\n", pageSize, orientation, top, outside, bottom, inside, outside, inside, inside, outside), nil
 	}
 	left, err := get(format.Margins.Left, "25mm")
 	if err != nil {
@@ -336,7 +494,7 @@ func pageRules(format PageFormat) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("@page { size: %s %s; margin: %s %s %s %s; }\n", pageSize, orientation, top, right, bottom, left), nil
+	return fmt.Sprintf("@page { size: %s %s; margin: %s %s %s %s; }\\n", pageSize, orientation, top, right, bottom, left), nil
 }
 
 func inlineText(node ast.Node, source []byte) string {
@@ -379,15 +537,10 @@ func uniqueHeadingID(value string, used map[string]int) string {
 	return fmt.Sprintf("%s-%d", value, used[value])
 }
 
-func pathWithin(root, path string) bool {
-	rel, err := filepath.Rel(root, path)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
-
 func relativePath(root, path string) string {
 	rel, err := filepath.Rel(root, path)
-	if err != nil {
-		return path
+	if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return filepath.ToSlash(rel)
 	}
-	return filepath.ToSlash(rel)
+	return filepath.ToSlash(path)
 }

@@ -1,12 +1,14 @@
 package book
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	bookengine "github.com/zerodayz7/cmdr/internal/book"
@@ -127,8 +129,8 @@ func newPreviewCmd() *cobra.Command {
 			}
 			cmd.Printf("HTML preview generated: %s\nChapters: %d | Markdown files: %d | Images: %d\n", path, result.Chapters, result.MarkdownFiles, result.Images)
 			if open {
-				if err := openFile(path); err != nil {
-					return fmt.Errorf("preview generated, but could not open it: %w", err)
+				if err := openFileContext(cmd.Context(), path); err != nil {
+					return fmt.Errorf("preview generated, but the external preview launcher failed: %w", err)
 				}
 			}
 			return nil
@@ -168,7 +170,7 @@ func newBuildCmd() *cobra.Command {
 			if !strings.EqualFold(filepath.Ext(outputPath), ".pdf") {
 				return fmt.Errorf("PDF output path must end with .pdf: %s", outputPath)
 			}
-			temp, err := os.CreateTemp("", "cmdr-book-*.html")
+			temp, err := os.CreateTemp(project.Root, ".cmdr-book-*.html")
 			if err != nil {
 				return fmt.Errorf("create temporary HTML document: %w", err)
 			}
@@ -183,7 +185,7 @@ func newBuildCmd() *cobra.Command {
 				return fmt.Errorf("close temporary HTML document: %w", err)
 			}
 			defer func() { _ = os.Remove(tempPath) }()
-			if err := bookengine.BuildPDF(project, tempPath, outputPath, browser, force); err != nil {
+			if err := bookengine.BuildPDFContext(cmd.Context(), project, tempPath, outputPath, browser, force); err != nil {
 				return err
 			}
 			cmd.Printf("Book PDF generated: %s\nChapters: %d\nMarkdown files: %d\n", outputPath, result.Chapters, result.MarkdownFiles)
@@ -231,10 +233,19 @@ func resolveProjectOutput(project *bookengine.Project, output, fallback string) 
 	if output == "" {
 		output = fallback
 	}
-	if !filepath.IsAbs(output) {
-		output = filepath.Join(project.Root, filepath.FromSlash(output))
+	if filepath.IsAbs(output) {
+		clean := filepath.Clean(output)
+		rel, err := filepath.Rel(project.Root, clean)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return "", fmt.Errorf("output path is outside the book directory: %s", clean)
+		}
+		output = rel
 	}
-	return filepath.Clean(output), nil
+	resolved, err := bookengine.ValidateProjectPath(project.Root, filepath.ToSlash(output))
+	if err != nil {
+		return "", fmt.Errorf("invalid project output path: %w", err)
+	}
+	return resolved, nil
 }
 
 func defaultTheme(theme string) string {
@@ -247,18 +258,23 @@ func defaultTheme(theme string) string {
 	return theme
 }
 
-func openFile(path string) error {
+func openFileContext(parent context.Context, path string) error {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
 	var command *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
-		command = exec.Command("rundll32", "url.dll,FileProtocolHandler", filepath.Clean(path))
+		command = exec.CommandContext(ctx, "rundll32", "url.dll,FileProtocolHandler", filepath.Clean(path))
 	case "darwin":
-		command = exec.Command("open", path)
+		command = exec.CommandContext(ctx, "open", path)
 	default:
-		command = exec.Command("xdg-open", path)
+		command = exec.CommandContext(ctx, "xdg-open", path)
 	}
 	if err := command.Start(); err != nil {
 		return err
 	}
-	return command.Process.Release()
+	if err := command.Process.Release(); err != nil {
+		return err
+	}
+	return nil
 }
