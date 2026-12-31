@@ -6,6 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/zerodayz7/cmdr/cmd/assets"
+	bookcmd "github.com/zerodayz7/cmdr/cmd/book"
 	"github.com/zerodayz7/cmdr/cmd/bootstrap"
 	"github.com/zerodayz7/cmdr/cmd/crypto"
 	"github.com/zerodayz7/cmdr/cmd/general"
@@ -60,6 +61,7 @@ func init() {
 		NewDoctorCmd(),
 		NewUpdateCmd(),
 		NewUpdateHelperCmd(),
+		bookcmd.NewBookCmd(),
 		assets.NewAssetsCmd(),
 		bootstrap.NewBootstrapCmd(),
 		crypto.NewCmd(),               // crypto

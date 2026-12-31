@@ -1,0 +1,79 @@
+# Markdown book publishing
+
+CMDR Book builds one HTML document and, optionally, a PDF from a project manifest. Markdown parsing, ordering, resource validation, themes, and Chromium invocation all live in CMDR. The existing `cmdr assets pdf` image-sequence command is independent and unchanged.
+
+## Create a project
+
+```sh
+cmdr book create c-embedded --title "C Embedded" --subtitle "A technical guide" --author "Author Name" --language pl-PL --template technical --dir ./books
+cmdr book check ./books/c-embedded
+cmdr book preview ./books/c-embedded --open
+cmdr book build ./books/c-embedded
+```
+
+The starter project contains a manifest, a README, outline-only Markdown examples, editable CSS, asset directories, an output directory, and a `.gitignore`. Choose `--template technical` (default) or `--template minimal`; both CSS files are included so the theme can be switched in `book.yaml`. It intentionally does not generate a fake cover image or impose a fixed chapter structure.
+
+Useful operations:
+
+- `cmdr book create [name]` creates a new project (bare invocation defaults to `my-book`). Options: `--title`, `--subtitle`, `--author`, `--language`, `--template`, and `--dir` (parent directory).
+- `cmdr book init [directory]` adds a starter `book.yaml` to an existing project, preserving Markdown locations and existing styles. Review its chapter title/order and change the generated theme/style files if needed.
+- `cmdr book check <directory>` validates the manifest, source files, images, and styles without producing a PDF.
+- `cmdr book preview <directory> [--output file.html] [--theme name-or-css] [--open]` writes one self-contained HTML preview.
+- `cmdr book build <directory> [--output file.pdf] [--force] [--browser path] [--theme name-or-css]` invokes headless Chrome/Chromium.
+- `cmdr book info <directory>` displays metadata and source counts.
+
+Relative output paths are resolved from the project root. Existing PDF files are not replaced unless `--force` is set. `CHROME_BIN` can identify a browser executable; otherwise CMDR looks on `PATH` and in common Windows/Linux installation locations. Install Google Chrome or Chromium if none is detected, or pass `--browser` with the executable path. Linux headless execution uses `--no-sandbox` because some CI/container environments require it.
+
+## Manifest
+
+`book.yaml` uses camelCase field names for print options and has this shape:
+
+```yaml
+title: "C Embedded"
+subtitle: "A technical guide"
+author: "Author Name"
+language: "pl-PL"
+theme: technical
+styles:
+  - styles/code.css
+format:
+  pageSize: A4
+  orientation: portrait
+  mirrorMargins: true
+  margins:
+    top: 22mm
+    bottom: 22mm
+    inside: 25mm
+    outside: 18mm
+source:
+  chapters:
+    - title: "Introduction"
+      directory: chapters/01-introduction
+    - title: "Language basics"
+      files:
+        - chapters/02-basics/01-types.md
+        - chapters/02-basics/02-variables.md
+output:
+  directory: output
+  filename: c-embedded.pdf
+```
+
+Chapter order is the manifest list order. Files found below each `directory` are naturally sorted; every Markdown basename must start with numeric components (for example, `2.2-types.md`, `2.10-arrays.md`). If filenames cannot establish order, validation fails instead of silently omitting or guessing. Use a `files` list for explicit file order; paths in that list are relative to the project root. A chapter cannot define both `directory` and `files`.
+
+Paths are project-relative, and paths that escape the project (including through symlinks) are rejected for sources and referenced local resources. Markdown image destinations are resolved relative to the Markdown file, then embedded as data URLs in the generated HTML so merged content and temporary PDF rendering preserve images. PNG, JPG/JPEG, SVG, and WebP are accepted. CSS `url(...)` resources are similarly embedded; `@import` is rejected so preview/PDF share one deterministic style document.
+
+## HTML, CSS, and PDF details
+
+- Markdown uses Goldmark with GFM (tables, task lists, strikethrough, autolinks), footnotes, and Chroma syntax highlighting for fenced code.
+- The generated HTML contains a title page, chapter headings, and linked headings in a table of contents. Page numbers are deliberately not fabricated; accurate TOC page numbering requires a separate pagination pass and is not implemented yet.
+- Theme names resolve to `styles/<name>.css`; CSS file paths can also be provided directly. Additional stylesheets are loaded from `styles` in manifest order. The `--theme` flag overrides the theme stylesheet for that invocation.
+- The starter technical stylesheet includes screen and print rules, `@page` size/margins, mirrored inside/outside margins, typographic defaults, page breaks, widow/orphan control, tables, quotes, and code blocks. Edit CSS without rebuilding CMDR. System serif/monospace fonts are used as fallbacks; projects may add licensed font files under `assets/fonts` and reference them from CSS.
+- `cmdr book build` passes the HTML to headless Chromium’s print-to-PDF implementation. It does not use the image-only fpdf generator, Pandoc, or LaTeX.
+
+## Existing C Embedded project
+
+No content migration is needed. Run `cmdr book init "C:\\Users\\Neo\\Desktop\\WWW\\C" --title "C Embedded"`, then review the generated `book.yaml`, add/adjust chapter titles, and run `cmdr book check` on that directory. Its numbered files under `chapters/` will be assembled in natural numeric order; image links continue to resolve relative to their original Markdown files. The initializer adds default styles only when those files are missing and does not change Markdown or image files.
+
+## Future work
+
+Page-numbered table-of-contents entries, bibliography/citation conventions, figure captions, additional theme presets, and direct VS Code commands can be developed later. The CMDR Tools extension can forward `book` arguments through its existing CLI resolver and process runner; rendering logic should remain in Go.

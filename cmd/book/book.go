@@ -1,0 +1,264 @@
+package book
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	"github.com/spf13/cobra"
+	bookengine "github.com/zerodayz7/cmdr/internal/book"
+)
+
+func NewBookCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "book",
+		Short: "Create and publish Markdown books",
+		Long:  "Create book projects, validate Markdown sources, preview a complete HTML edition, and build PDFs with headless Chromium.",
+		RunE:  func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+	}
+	cmd.AddCommand(newCreateCmd(), newInitCmd(), newCheckCmd(), newPreviewCmd(), newBuildCmd(), newInfoCmd())
+	return cmd
+}
+
+func newCreateCmd() *cobra.Command {
+	var title, subtitle, author, language, directory, template string
+	cmd := &cobra.Command{
+		Use:   "create [project-name]",
+		Short: "Create a ready-to-write book project",
+		Args:  cobra.MaximumNArgs(1),
+		Example: `  cmdr book create c-embedded --title "C Embedded" --author "ZeroDayZ7" --language pl-PL
+  cmdr book create handbook --dir ./books`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			name := "my-book"
+			if len(args) == 1 {
+				name = args[0]
+			}
+			path, err := bookengine.Create(bookengine.CreateOptions{
+				Name: name, Title: title, Subtitle: subtitle, Author: author, Language: language, Template: template, Directory: directory,
+			})
+			if err != nil {
+				return err
+			}
+			cmd.Printf("Book project created: %s\nNext: cmdr book check %s\n", path, path)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&title, "title", "", "book title (defaults to the project name)")
+	cmd.Flags().StringVar(&subtitle, "subtitle", "", "book subtitle")
+	cmd.Flags().StringVar(&author, "author", "", "book author")
+	cmd.Flags().StringVar(&language, "language", "en-US", "book language tag, for example pl-PL")
+	cmd.Flags().StringVar(&template, "template", "technical", "starter theme template: technical or minimal")
+	cmd.Flags().StringVar(&directory, "dir", ".", "parent directory for the new project")
+	return cmd
+}
+
+func newInitCmd() *cobra.Command {
+	var title string
+	cmd := &cobra.Command{
+		Use:   "init [project-directory]",
+		Short: "Add a manifest to an existing Markdown project",
+		Args:  cobra.MaximumNArgs(1),
+		Example: `  cmdr book init . --title "C Embedded"
+  cmdr book init ../C`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			root := "."
+			if len(args) == 1 {
+				root = args[0]
+			}
+			path, err := bookengine.InitExisting(root, title)
+			if err != nil {
+				return err
+			}
+			cmd.Printf("Book manifest created: %s\nReview chapter order in book.yaml, then run `cmdr book check %s`.\n", path, root)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&title, "title", "", "book title (defaults to the project directory name)")
+	return cmd
+}
+
+func newCheckCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "check <project-directory>",
+		Short: "Validate a book manifest, Markdown, images, and CSS",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			result, err := bookengine.Check(args[0])
+			if err != nil {
+				return err
+			}
+			cmd.Printf("Book project is valid.\nChapters: %d\nMarkdown files: %d\nImages: %d\nStylesheets: %d\n", result.Chapters, result.MarkdownFiles, result.Images, result.Stylesheets)
+			for _, warning := range result.Warnings {
+				cmd.Printf("[WARNING] %s\n", warning)
+			}
+			return nil
+		},
+	}
+}
+
+func newPreviewCmd() *cobra.Command {
+	var output, theme string
+	var open bool
+	cmd := &cobra.Command{
+		Use:   "preview <project-directory>",
+		Short: "Generate a complete HTML preview of a book",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			project, err := bookengine.LoadProject(args[0])
+			if err != nil {
+				return err
+			}
+			htmlData, result, err := bookengine.RenderHTML(project, bookengine.RenderOptions{Theme: theme})
+			if err != nil {
+				return err
+			}
+			path, err := resolveProjectOutput(project, output, filepath.Join(project.Manifest.Output.Directory, "preview.html"))
+			if err != nil {
+				return err
+			}
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				return fmt.Errorf("create preview directory: %w", err)
+			}
+			if err := os.WriteFile(path, htmlData, 0o644); err != nil {
+				return fmt.Errorf("write HTML preview %s: %w", path, err)
+			}
+			cmd.Printf("HTML preview generated: %s\nChapters: %d | Markdown files: %d | Images: %d\n", path, result.Chapters, result.MarkdownFiles, result.Images)
+			if open {
+				if err := openFile(path); err != nil {
+					return fmt.Errorf("preview generated, but could not open it: %w", err)
+				}
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVarP(&output, "output", "o", "", "HTML output path (relative paths are relative to the project)")
+	cmd.Flags().StringVar(&theme, "theme", "", "theme name or CSS file path, relative to the project")
+	cmd.Flags().BoolVar(&open, "open", false, "open the generated preview in the default browser")
+	return cmd
+}
+
+func newBuildCmd() *cobra.Command {
+	var output, browser, theme string
+	var force bool
+	cmd := &cobra.Command{
+		Use:   "build <project-directory>",
+		Short: "Build a book PDF using headless Chromium",
+		Args:  cobra.ExactArgs(1),
+		Example: `  cmdr book build ./c-embedded
+  cmdr book build ./c-embedded --browser "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --force`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			project, err := bookengine.LoadProject(args[0])
+			if err != nil {
+				return err
+			}
+			htmlData, result, err := bookengine.RenderHTML(project, bookengine.RenderOptions{Theme: theme})
+			if err != nil {
+				return err
+			}
+			outputPath, err := resolveProjectOutput(project, output, filepath.Join(project.Manifest.Output.Directory, project.Manifest.Output.Filename))
+			if err != nil {
+				return err
+			}
+			if filepath.Ext(outputPath) == "" {
+				outputPath += ".pdf"
+			}
+			if !strings.EqualFold(filepath.Ext(outputPath), ".pdf") {
+				return fmt.Errorf("PDF output path must end with .pdf: %s", outputPath)
+			}
+			temp, err := os.CreateTemp("", "cmdr-book-*.html")
+			if err != nil {
+				return fmt.Errorf("create temporary HTML document: %w", err)
+			}
+			tempPath := temp.Name()
+			if _, err := temp.Write(htmlData); err != nil {
+				_ = temp.Close()
+				_ = os.Remove(tempPath)
+				return fmt.Errorf("write temporary HTML document: %w", err)
+			}
+			if err := temp.Close(); err != nil {
+				_ = os.Remove(tempPath)
+				return fmt.Errorf("close temporary HTML document: %w", err)
+			}
+			defer func() { _ = os.Remove(tempPath) }()
+			if err := bookengine.BuildPDF(project, tempPath, outputPath, browser, force); err != nil {
+				return err
+			}
+			cmd.Printf("Book PDF generated: %s\nChapters: %d\nMarkdown files: %d\n", outputPath, result.Chapters, result.MarkdownFiles)
+			if len(result.Warnings) > 0 {
+				for _, warning := range result.Warnings {
+					cmd.Printf("[WARNING] %s\n", warning)
+				}
+			} else {
+				cmd.Println("Warnings: none")
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVarP(&output, "output", "o", "", "PDF output path (relative paths are relative to the project)")
+	cmd.Flags().BoolVar(&force, "force", false, "replace an existing PDF")
+	cmd.Flags().StringVar(&browser, "browser", "", "path to Chrome/Chromium (or set CHROME_BIN)")
+	cmd.Flags().StringVar(&theme, "theme", "", "theme name or CSS file path, relative to the project")
+	return cmd
+}
+
+func newInfoCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "info <project-directory>",
+		Short: "Show book metadata and source counts",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			project, err := bookengine.LoadProject(args[0])
+			if err != nil {
+				return err
+			}
+			cmd.Printf("Title: %s\n", project.Manifest.Title)
+			if project.Manifest.Subtitle != "" {
+				cmd.Printf("Subtitle: %s\n", project.Manifest.Subtitle)
+			}
+			if project.Manifest.Author != "" {
+				cmd.Printf("Author: %s\n", project.Manifest.Author)
+			}
+			cmd.Printf("Language: %s\nTheme: %s\nChapters: %d\nMarkdown files: %d\nPDF: %s\n", project.Manifest.Language, defaultTheme(project.Manifest.Theme), len(project.Manifest.Source.Chapters), len(project.Files), filepath.Join(project.Manifest.Output.Directory, project.Manifest.Output.Filename))
+			return nil
+		},
+	}
+}
+
+func resolveProjectOutput(project *bookengine.Project, output, fallback string) (string, error) {
+	if output == "" {
+		output = fallback
+	}
+	if !filepath.IsAbs(output) {
+		output = filepath.Join(project.Root, filepath.FromSlash(output))
+	}
+	return filepath.Clean(output), nil
+}
+
+func defaultTheme(theme string) string {
+	if theme == "" {
+		return "styles/book.css"
+	}
+	if filepath.Ext(theme) == "" {
+		return filepath.ToSlash(filepath.Join("styles", theme+".css"))
+	}
+	return theme
+}
+
+func openFile(path string) error {
+	var command *exec.Cmd
+	switch runtime.GOOS {
+	case "windows":
+		command = exec.Command("rundll32", "url.dll,FileProtocolHandler", filepath.Clean(path))
+	case "darwin":
+		command = exec.Command("open", path)
+	default:
+		command = exec.Command("xdg-open", path)
+	}
+	if err := command.Start(); err != nil {
+		return err
+	}
+	return command.Process.Release()
+}

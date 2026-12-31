@@ -22,6 +22,7 @@ CMDR is implemented in Go and uses Cobra for command registration and help. It i
 ## Features
 
 - Asset utilities for favicons, resizing, image conversion, and numbered-image PDFs.
+- Markdown book projects with validation, self-contained HTML previews, and Chromium PDF publishing.
 - AES and password-based encryption, RSA key generation, checksums, and secure random values.
 - Project bootstrapping, Go project information and templates, profile-based source annotation and comment removal.
 - Git and Go shortcuts registered as built-in-style custom commands.
@@ -79,6 +80,7 @@ cmdr --help
 
 # Show help for a command group
 cmdr assets --help
+cmdr book --help
 cmdr crypto --help
 ```
 
@@ -91,6 +93,7 @@ cmdr crypto --help
 | `ask` | Send prompts to Gemini; includes model discovery and configuration subcommands. |
 | `assets` | Generate favicons, resize and convert images, and create PDFs. |
 | `bootstrap` | Prepare configuration; currently provides `prepare-password`. |
+| `book` | Create, validate, preview, and build Markdown book projects; see [book publishing](docs/book.md). |
 | `checksum` | Compute SHA-256, SHA-512, or MD5 checksums. |
 | `clean` | Delete directories with a specified name below the current directory. |
 | `completion` | Generate shell-specific Cobra completion scripts. |

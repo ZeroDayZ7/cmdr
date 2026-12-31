@@ -69,6 +69,19 @@ func TestPDFHelpIncludesExamplesAndNumericPrefix(t *testing.T) {
 	}
 }
 
+func TestBookCommandsAreRegistered(t *testing.T) {
+	book, _, err := rootCmd.Find([]string{"book"})
+	if err != nil || book == nil || book.Name() != "book" {
+		t.Fatalf("book command is not registered: command=%v err=%v", book, err)
+	}
+	for _, name := range []string{"create", "init", "check", "preview", "build", "info"} {
+		child, _, err := book.Find([]string{name})
+		if err != nil || child == nil || child.Name() != name {
+			t.Fatalf("book command %q is not registered: command=%v err=%v", name, child, err)
+		}
+	}
+}
+
 func TestCustomInitCommand(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("USERPROFILE", home)
