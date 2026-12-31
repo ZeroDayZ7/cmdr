@@ -200,9 +200,10 @@ type Output struct {
 }
 
 type Project struct {
-	Root     string
-	Manifest Manifest
-	Files    []MarkdownFile
+	Root       string
+	Manifest   Manifest
+	Files      []MarkdownFile
+	ChapterIDs map[int]string
 }
 
 type MarkdownFile struct {
@@ -648,7 +649,7 @@ func flattenSourceNode(root string, node SourceNode, location string, files *[]M
 			chapterTitle = strings.TrimSpace(node.Title)
 		}
 		chapterIndex := len(*chapters)
-		*chapters = append(*chapters, Chapter{Title: chapterTitle, Files: []string{name}})
+		*chapters = append(*chapters, Chapter{Kind: "file", Title: chapterTitle, Files: []string{name}})
 		return resolveExplicitFiles(root, []string{name}, chapterTitle, chapterIndex, location, files, seen)
 	}
 	if kind == "part" {

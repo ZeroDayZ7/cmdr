@@ -837,3 +837,152 @@ source:
 		t.Fatalf("expected explicit sort error, got %v", err)
 	}
 }
+
+func TestHierarchicalTOCRendersPartsChaptersAndNestedHeadings(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "chapters", "01.md"), "# Wprowadzenie\n\n## Historia\n\n### Początki\n")
+	writeFile(t, filepath.Join(root, "chapters", "02.md"), "# Środowisko\n\n## Kompilator\n")
+	writeFile(t, filepath.Join(root, ManifestName), `title: Example
+toc:
+  depth: 3
+  pageNumbers: true
+source:
+  parts:
+    - type: part
+      title: Część I
+      chapters:
+        - type: chapter
+          title: Rozdział 1
+          files:
+            - chapters/01.md
+        - type: chapter
+          title: Rozdział 2
+          files:
+            - chapters/02.md
+`)
+	project, err := LoadProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	htmlData, _, err := RenderHTML(project, RenderOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(htmlData)
+	for _, expected := range []string{
+		`toc-kind-part`, `toc-kind-chapter`, `toc-kind-heading`,
+		`Część I`, `Rozdział 1`, `Rozdział 2`, `Wprowadzenie`, `Historia`, `Początki`,
+		`<nav class="toc"`, `<ul>`, `</ul>`, `CMDRHEADING:`,
+	} {
+		if !strings.Contains(content, expected) {
+			t.Errorf("hierarchical HTML missing %q", expected)
+		}
+	}
+	partIndex := strings.Index(content, `toc-kind-part`)
+	chapterIndex := strings.Index(content, `toc-kind-chapter`)
+	headingIndex := strings.Index(content, `toc-kind-heading`)
+	if partIndex < 0 || chapterIndex < 0 || chapterIndex < partIndex || headingIndex < chapterIndex {
+		t.Fatalf("unexpected hierarchical TOC order: part=%d chapter=%d heading=%d", partIndex, chapterIndex, headingIndex)
+	}
+}
+
+func TestHierarchicalTOCDepthAppliesOnlyToMarkdownHeadings(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "01.md"), "# Visible\n\n## Hidden\n")
+	writeFile(t, filepath.Join(root, ManifestName), `title: Example
+toc:
+  depth: 1
+source:
+  parts:
+    - type: part
+      title: Part
+      chapters:
+        - type: chapter
+          title: Chapter
+          files:
+            - 01.md
+`)
+	project, err := LoadProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	htmlData, _, err := RenderHTML(project, RenderOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(htmlData)
+	if !strings.Contains(content, `toc-kind-part`) || !strings.Contains(content, `toc-kind-chapter`) {
+		t.Fatalf("manifest nodes were hidden by toc.depth")
+	}
+	if strings.Contains(content, `Visible</a>`) == false {
+		t.Fatalf("H1 was hidden at toc.depth 1")
+	}
+	if strings.Contains(content, `Hidden</a>`) {
+		t.Fatalf("H2 was included despite toc.depth 1")
+	}
+}
+
+func TestHierarchicalTOCUsesUniqueIDsForRepeatedHeadings(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "01.md"), "# Repeat\n")
+	writeFile(t, filepath.Join(root, "02.md"), "# Repeat\n")
+	writeFile(t, filepath.Join(root, ManifestName), `title: Example
+source:
+  items:
+    - type: chapter
+      title: Chapter One
+      files:
+        - 01.md
+    - type: chapter
+      title: Chapter Two
+      files:
+        - 02.md
+`)
+	project, err := LoadProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	htmlData, _, err := RenderHTML(project, RenderOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(htmlData)
+	if !strings.Contains(content, `href="#repeat"`) || !strings.Contains(content, `href="#repeat-2"`) {
+		t.Fatalf("duplicate headings did not receive unique TOC links: %s", content)
+	}
+	if !strings.Contains(content, `id="repeat"`) || !strings.Contains(content, `id="repeat-2"`) {
+		t.Fatalf("duplicate headings did not receive unique document IDs")
+	}
+}
+
+func TestHierarchicalTOCDirectFileNodeAndMarkers(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "notes.md"), "# File Heading\n")
+	writeFile(t, filepath.Join(root, ManifestName), `title: Example
+source:
+  items:
+    - type: part
+      title: Part
+      items:
+        - type: file
+          title: Notes
+          file: notes.md
+`)
+	project, err := LoadProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	htmlData, _, err := RenderHTML(project, RenderOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(htmlData)
+	for _, expected := range []string{
+		`toc-kind-part`, `toc-kind-file`, `toc-kind-heading`,
+		`class="file-title"`, `CMDRHEADING:`, `href="#notes"`,
+	} {
+		if !strings.Contains(content, expected) {
+			t.Errorf("direct file TOC missing %q", expected)
+		}
+	}
+}

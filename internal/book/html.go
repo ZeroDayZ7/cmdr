@@ -30,6 +30,15 @@ type Heading struct {
 	ID    string
 }
 
+type TOCNode struct {
+	Kind         string
+	Title        string
+	ID           string
+	Level        int
+	ChapterIndex int
+	Children     []*TOCNode
+}
+
 type CheckResult struct {
 	Chapters      int
 	MarkdownFiles int
@@ -63,9 +72,9 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 		)),
 		goldmark.WithParserOptions(parser.WithAttribute()),
 	)
-	var body strings.Builder
-	var toc []Heading
-	previousChapter := -1
+	renderedFiles := make([]renderedFile, 0, len(project.Files))
+	chapterHeadings := make(map[int][]Heading)
+	chapterIDs := make(map[int]string)
 	usedIDs := make(map[string]int)
 
 	for _, file := range project.Files {
@@ -95,32 +104,82 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 				}
 				id := uniqueHeadingID(slug(title), usedIDs)
 				typed.SetAttributeString("id", id)
-				heading := Heading{Level: typed.Level, Title: title, ID: id}
-				fileHeadings = append(fileHeadings, heading)
+				fileHeadings = append(fileHeadings, Heading{Level: typed.Level, Title: title, ID: id})
 			}
 			return ast.WalkContinue, nil
 		}); err != nil {
 			return nil, result, fmt.Errorf("process %s: %w", relativePath(project.Root, file.Path), err)
 		}
-		if previousChapter != file.ChapterIndex {
-			if previousChapter >= 0 {
-				body.WriteString("</section>\n")
-			}
+
+		if _, exists := chapterIDs[file.ChapterIndex]; !exists {
 			chapter := project.Manifest.Source.Chapters[file.ChapterIndex]
-			chapterID := uniqueHeadingID(slug(chapter.Title), usedIDs)
-			markerKey := hex.EncodeToString([]byte(chapterID))
-			fmt.Fprintf(&body, `<span class="cmdr-page-marker">CMDRHEADING:%s</span><h1 id="%s" class="chapter-title">%s</h1>`+"\n", markerKey, html.EscapeString(chapterID), html.EscapeString(chapter.Title))
-			fmt.Fprintf(&body, `<section class="chapter chapter-%s" aria-label="%s">`+"\n", html.EscapeString(chapterID), html.EscapeString(chapter.Title))
-			previousChapter = file.ChapterIndex
+			if !strings.EqualFold(chapter.Kind, "file") {
+				chapterIDs[file.ChapterIndex] = uniqueHeadingID(slug(chapter.Title), usedIDs)
+			}
 		}
-		toc = append(toc, fileHeadings...)
+		chapterHeadings[file.ChapterIndex] = append(chapterHeadings[file.ChapterIndex], fileHeadings...)
+
 		var rendered bytes.Buffer
 		if err := markdown.Renderer().Render(&rendered, source, document); err != nil {
 			return nil, result, fmt.Errorf("render %s: %w", relativePath(project.Root, file.Path), err)
 		}
-		body.Write(insertHeadingMarkers(rendered.Bytes(), fileHeadings))
+		renderedFiles = append(renderedFiles, renderedFile{MarkdownFile: file, Rendered: insertHeadingMarkers(rendered.Bytes(), fileHeadings), Headings: fileHeadings})
+	}
+
+	tocNodes, partByChapter, chapterNodes := buildPublicationTOC(project, chapterHeadings, chapterIDs, usedIDs)
+	project.ChapterIDs = make(map[int]string, len(chapterIDs))
+	for chapterIndex, chapterID := range chapterIDs {
+		project.ChapterIDs[chapterIndex] = chapterID
+	}
+
+	var body strings.Builder
+	previousChapter := -1
+	previousPartID := ""
+	for _, item := range renderedFiles {
+		file := item.MarkdownFile
+		if previousChapter != file.ChapterIndex {
+			if previousChapter >= 0 {
+				body.WriteString("</section>\n")
+			}
+
+			partNode := partByChapter[file.ChapterIndex]
+			partID := ""
+			if partNode != nil {
+				partID = partNode.ID
+			}
+			if partID != "" && partID != previousPartID {
+				if previousPartID != "" {
+					body.WriteString("</section>\n")
+				}
+				markerKey := hex.EncodeToString([]byte(partID))
+				fmt.Fprintf(&body, `<span class="cmdr-page-marker">CMDRHEADING:%s</span><h1 id="%s" class="part-title">%s</h1>`+"\n", markerKey, html.EscapeString(partID), html.EscapeString(partNode.Title))
+				fmt.Fprintf(&body, `<section class="part part-%s" aria-label="%s">`+"\n", html.EscapeString(partID), html.EscapeString(partNode.Title))
+				previousPartID = partID
+			}
+
+			chapter := project.Manifest.Source.Chapters[file.ChapterIndex]
+			chapterID := chapterIDs[file.ChapterIndex]
+			chapterNode := chapterNodes[file.ChapterIndex]
+			if chapterNode == nil {
+				chapterNode = &TOCNode{Kind: "chapter", Title: chapter.Title, ID: chapterID}
+			}
+			if strings.EqualFold(chapter.Kind, "file") {
+				markerKey := hex.EncodeToString([]byte(chapterNode.ID))
+				fmt.Fprintf(&body, `<span class="cmdr-page-marker">CMDRHEADING:%s</span><h1 id="%s" class="file-title">%s</h1>`+"\n", markerKey, html.EscapeString(chapterNode.ID), html.EscapeString(chapterNode.Title))
+				fmt.Fprintf(&body, `<section class="file file-%s" aria-label="%s">`+"\n", html.EscapeString(chapterNode.ID), html.EscapeString(chapterNode.Title))
+			} else {
+				markerKey := hex.EncodeToString([]byte(chapterID))
+				fmt.Fprintf(&body, `<span class="cmdr-page-marker">CMDRHEADING:%s</span><h1 id="%s" class="chapter-title">%s</h1>`+"\n", markerKey, html.EscapeString(chapterID), html.EscapeString(chapter.Title))
+				fmt.Fprintf(&body, `<section class="chapter chapter-%s" aria-label="%s">`+"\n", html.EscapeString(chapterID), html.EscapeString(chapter.Title))
+			}
+			previousChapter = file.ChapterIndex
+		}
+		body.Write(item.Rendered)
 	}
 	if previousChapter >= 0 {
+		body.WriteString("</section>\n")
+	}
+	if previousPartID != "" {
 		body.WriteString("</section>\n")
 	}
 
@@ -172,16 +231,7 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 		out.WriteString("</header>\n")
 	} else {
 		out.WriteString("</header>\n<nav class=\"toc\" aria-label=\"Table of contents\"><span class=\"cmdr-page-marker\">CMDRPAGE:toc</span><h1>Spis treści</h1><ul>\n")
-		for _, heading := range toc {
-			if heading.Level > project.Manifest.TOC.Depth {
-				continue
-			}
-			if boolValue(project.Manifest.TOC.PageNumbers, true) {
-				fmt.Fprintf(&out, `<li class="toc-level-%d"><a href="#%s">%s</a><span class="toc-page-number" data-target="#%s"></span></li>`+"\n", heading.Level, html.EscapeString(heading.ID), html.EscapeString(heading.Title), html.EscapeString(heading.ID))
-			} else {
-				fmt.Fprintf(&out, `<li class="toc-level-%d"><a href="#%s">%s</a></li>`+"\n", heading.Level, html.EscapeString(heading.ID), html.EscapeString(heading.Title))
-			}
-		}
+		writeHierarchicalTOC(&out, tocNodes, project.Manifest.TOC)
 		out.WriteString("</ul></nav>\n")
 	}
 	out.WriteString("<main>\n")
@@ -618,6 +668,132 @@ func boolValue(value *bool, fallback bool) bool {
 	return *value
 }
 
+func buildPublicationTOC(project *Project, chapterHeadings map[int][]Heading, chapterIDs map[int]string, usedIDs map[string]int) ([]*TOCNode, map[int]*TOCNode, map[int]*TOCNode) {
+	partByChapter := make(map[int]*TOCNode)
+	chapterNodes := make(map[int]*TOCNode)
+	depth := project.Manifest.TOC.Depth
+	if depth < 1 {
+		depth = 3
+	}
+
+	recursive := len(project.Manifest.Source.Parts) > 0 || len(project.Manifest.Source.Items) > 0 || len(project.Manifest.Source.Nodes) > 0 || len(project.Manifest.Source.Root) > 0 || len(project.Manifest.Source.Tree) > 0
+	if !recursive {
+		roots := make([]*TOCNode, 0, len(project.Manifest.Source.Chapters))
+		for chapterIndex, chapter := range project.Manifest.Source.Chapters {
+			chapterID := chapterIDs[chapterIndex]
+			if chapterID == "" {
+				chapterID = uniqueHeadingID(slug(chapter.Title), usedIDs)
+				chapterIDs[chapterIndex] = chapterID
+			}
+			node := &TOCNode{Kind: "chapter", Title: chapter.Title, ID: chapterID, ChapterIndex: chapterIndex}
+			node.Children = nestedHeadingNodes(chapterHeadings[chapterIndex], depth)
+			chapterNodes[chapterIndex] = node
+			roots = append(roots, node)
+		}
+		return roots, partByChapter, chapterNodes
+	}
+
+	var sourceRoots []SourceNode
+	switch {
+	case len(project.Manifest.Source.Parts) > 0:
+		sourceRoots = append(sourceRoots, project.Manifest.Source.Parts...)
+	case len(project.Manifest.Source.Items) > 0:
+		sourceRoots = append(sourceRoots, project.Manifest.Source.Items...)
+	case len(project.Manifest.Source.Nodes) > 0:
+		sourceRoots = append(sourceRoots, project.Manifest.Source.Nodes...)
+	case len(project.Manifest.Source.Root) > 0:
+		sourceRoots = append(sourceRoots, project.Manifest.Source.Root...)
+	case len(project.Manifest.Source.Tree) > 0:
+		sourceRoots = append(sourceRoots, project.Manifest.Source.Tree...)
+	}
+
+	roots := make([]*TOCNode, 0, len(sourceRoots))
+	chapterIndex := 0
+	for _, root := range sourceRoots {
+		appendPublicationNode(root, &roots, &chapterIndex, project, chapterHeadings, chapterIDs, usedIDs, depth, partByChapter, chapterNodes, nil)
+	}
+	return roots, partByChapter, chapterNodes
+}
+
+func appendPublicationNode(node SourceNode, roots *[]*TOCNode, chapterIndex *int, project *Project, chapterHeadings map[int][]Heading, chapterIDs map[int]string, usedIDs map[string]int, depth int, partByChapter map[int]*TOCNode, chapterNodes map[int]*TOCNode, partParent *TOCNode) {
+	kind := nodeType(node)
+	if kind == "part" {
+		id := uniqueHeadingID(slug(node.Title), usedIDs)
+		part := &TOCNode{Kind: "part", Title: node.Title, ID: id}
+		*roots = append(*roots, part)
+		children, _ := sourceNodeChildren(node, "")
+		for _, child := range children {
+			appendPublicationNode(child, &part.Children, chapterIndex, project, chapterHeadings, chapterIDs, usedIDs, depth, partByChapter, chapterNodes, part)
+		}
+		return
+	}
+
+	if kind == "file" || kind == "markdown" {
+		name := node.File
+		if name == "" {
+			name = node.Path
+		}
+		title := strings.TrimSpace(node.Title)
+		if title == "" && len(chapterHeadings[*chapterIndex]) > 0 {
+			title = chapterHeadings[*chapterIndex][0].Title
+		}
+		if title == "" {
+			title = filepath.Base(name)
+		}
+		id := uniqueHeadingID(slug(title), usedIDs)
+		chapterIDs[*chapterIndex] = id
+		fileNode := &TOCNode{Kind: "file", Title: title, ID: id, ChapterIndex: *chapterIndex}
+		fileNode.Children = nestedHeadingNodes(chapterHeadings[*chapterIndex], depth)
+		*roots = append(*roots, fileNode)
+		chapterNodes[*chapterIndex] = fileNode
+		if partParent != nil {
+			partByChapter[*chapterIndex] = partParent
+		}
+		(*chapterIndex)++
+		return
+	}
+
+	chapter := project.Manifest.Source.Chapters[*chapterIndex]
+	title := strings.TrimSpace(node.Title)
+	if title == "" {
+		title = chapter.Title
+	}
+	id := chapterIDs[*chapterIndex]
+	if id == "" {
+		id = uniqueHeadingID(slug(title), usedIDs)
+		chapterIDs[*chapterIndex] = id
+	}
+	chapterNode := &TOCNode{Kind: "chapter", Title: title, ID: id, ChapterIndex: *chapterIndex}
+	chapterNode.Children = nestedHeadingNodes(chapterHeadings[*chapterIndex], depth)
+	*roots = append(*roots, chapterNode)
+	chapterNodes[*chapterIndex] = chapterNode
+	if partParent != nil {
+		partByChapter[*chapterIndex] = partParent
+	}
+	(*chapterIndex)++
+}
+
+func nestedHeadingNodes(headings []Heading, depth int) []*TOCNode {
+	roots := make([]*TOCNode, 0)
+	stack := make([]*TOCNode, 0)
+	for _, heading := range headings {
+		if heading.Level > depth {
+			continue
+		}
+		node := &TOCNode{Kind: "heading", Title: heading.Title, ID: heading.ID, Level: heading.Level}
+		for len(stack) > 0 && stack[len(stack)-1].Level >= heading.Level {
+			stack = stack[:len(stack)-1]
+		}
+		if len(stack) == 0 {
+			roots = append(roots, node)
+		} else {
+			stack[len(stack)-1].Children = append(stack[len(stack)-1].Children, node)
+		}
+		stack = append(stack, node)
+	}
+	return roots
+}
+
 func insertHeadingMarkers(rendered []byte, headings []Heading) []byte {
 	out := append([]byte(nil), rendered...)
 	for _, heading := range headings {
@@ -627,4 +803,30 @@ func insertHeadingMarkers(rendered []byte, headings []Heading) []byte {
 		out = pattern.ReplaceAll(out, marker)
 	}
 	return out
+}
+
+func writeHierarchicalTOC(out *strings.Builder, nodes []*TOCNode, tocConfig TOCConfig) {
+	for _, node := range nodes {
+		className := "toc-node toc-kind-" + node.Kind
+		if node.Kind == "heading" {
+			className += fmt.Sprintf(" toc-level-%d", node.Level)
+		}
+		fmt.Fprintf(out, `<li class="%s"><div class="toc-entry"><a href="#%s">%s</a>`, className, html.EscapeString(node.ID), html.EscapeString(node.Title))
+		if boolValue(tocConfig.PageNumbers, true) {
+			fmt.Fprintf(out, `<span class="toc-page-number" data-target="#%s"></span>`, html.EscapeString(node.ID))
+		}
+		out.WriteString("</div>")
+		if len(node.Children) > 0 {
+			out.WriteString("<ul>\n")
+			writeHierarchicalTOC(out, node.Children, tocConfig)
+			out.WriteString("</ul>")
+		}
+		out.WriteString("</li>\n")
+	}
+}
+
+type renderedFile struct {
+	MarkdownFile MarkdownFile
+	Rendered     []byte
+	Headings     []Heading
 }

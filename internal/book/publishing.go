@@ -482,9 +482,9 @@ func generatePaginationCSS(project *Project) (string, error) {
 	var rules strings.Builder
 	toc := project.Manifest.TOC
 	if boolValue(toc.Enabled, true) {
-		rules.WriteString(".toc ul { list-style: none; }\n.toc li { display: flex; align-items: baseline; }\n.toc li > a { flex: 1; }\n")
+		rules.WriteString(".toc ul { list-style: none; }\n.toc li { display: flex; align-items: baseline; }\n.toc li.toc-node { display: block; }\n.toc .toc-entry { display: flex; align-items: baseline; }\n.toc .toc-entry > a { flex: 1; }\n.toc li.toc-node > ul { margin-left: 1.25em; }\n")
 		if boolValue(toc.DotLeader, true) {
-			rules.WriteString(".toc li > a { border-bottom: 1px dotted currentColor; }\n")
+			rules.WriteString(".toc .toc-entry > a { border-bottom: 1px dotted currentColor; }\n")
 		}
 		if boolValue(toc.PageNumbers, true) {
 			rules.WriteString(".toc-page-number { margin-left: .5em; min-width: 2.5em; text-align: right; }\n")
@@ -492,8 +492,11 @@ func generatePaginationCSS(project *Project) (string, error) {
 	}
 	rules.WriteString(".title-page { page: title; }\n.toc { page: toc; }\n.chapter { page: chapter; }\n.chapter-title { string-set: chapter content(text); }\n.cmdr-page-marker { display: inline; font-size: 1pt; color: transparent; }\n")
 	usedChapterIDs := make(map[string]int)
-	for _, chapter := range project.Manifest.Source.Chapters {
-		chapterID := uniqueHeadingID(slug(chapter.Title), usedChapterIDs)
+	for chapterIndex, chapter := range project.Manifest.Source.Chapters {
+		chapterID := project.ChapterIDs[chapterIndex]
+		if chapterID == "" {
+			chapterID = uniqueHeadingID(slug(chapter.Title), usedChapterIDs)
+		}
 		fmt.Fprintf(&rules, ".chapter-%s { page: chapter-%s; }\n", chapterID, chapterID)
 		generateChapterHeaderFooterRules(&rules, "header", project.Manifest.Headers, chapter.Title, chapterID)
 		generateChapterHeaderFooterRules(&rules, "footer", project.Manifest.Footers, chapter.Title, chapterID)

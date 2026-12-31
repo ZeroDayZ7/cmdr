@@ -328,8 +328,11 @@ func detectSpecialPageMap(project *Project, pdfPath string) (SpecialPages, error
 		pageMap.Title[1] = true
 	}
 	used := make(map[string]int)
-	for _, chapter := range project.Manifest.Source.Chapters {
-		chapterID := uniqueHeadingID(slug(chapter.Title), used)
+	for chapterIndex, chapter := range project.Manifest.Source.Chapters {
+		chapterID := project.ChapterIDs[chapterIndex]
+		if chapterID == "" {
+			chapterID = uniqueHeadingID(slug(chapter.Title), used)
+		}
 		markerKey := hexMarkerKey(chapterID)
 		if physicalPage := chapterPages[markerKey]; physicalPage > 0 {
 			pageMap.Chapter[physicalPage] = true
@@ -345,8 +348,11 @@ func detectSpecialPageMap(project *Project, pdfPath string) (SpecialPages, error
 
 func pageIsChapterStart(project *Project, physicalPage int, chapterPages map[string]int) bool {
 	used := make(map[string]int)
-	for _, chapter := range project.Manifest.Source.Chapters {
-		chapterID := uniqueHeadingID(slug(chapter.Title), used)
+	for chapterIndex, chapter := range project.Manifest.Source.Chapters {
+		chapterID := project.ChapterIDs[chapterIndex]
+		if chapterID == "" {
+			chapterID = uniqueHeadingID(slug(chapter.Title), used)
+		}
 		markerKey := hexMarkerKey(chapterID)
 		if chapterPages[markerKey] == physicalPage {
 			return true
