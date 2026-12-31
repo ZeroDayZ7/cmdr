@@ -504,17 +504,6 @@ func generatePaginationCSS(project *Project) (string, error) {
 		return rules.String(), nil
 	}
 
-	basePosition := pagination.Position
-	if basePosition == "" {
-		basePosition = "bottom-center"
-	}
-	footerHasPageNumber := headerFooterHasPageNumber(project.Manifest.Headers) || headerFooterHasPageNumber(project.Manifest.Footers)
-	if !footerHasPageNumber {
-		generatePositionRules(&rules, basePosition, nil)
-		generatePositionRules(&rules, pagination.EvenPositionOr(basePosition), boolPtr(false))
-		generatePositionRules(&rules, pagination.OddPositionOr(basePosition), boolPtr(true))
-	}
-
 	clearTitle := boolValue(pagination.HideOnTitle, true)
 	clearTOC := boolValue(pagination.HideOnTOC, false)
 	clearChapterStart := boolValue(pagination.HideOnChapterStart, false)
@@ -535,32 +524,6 @@ func generatePaginationCSS(project *Project) (string, error) {
 	generateHeaderFooterPageRules(&rules, "header", project.Manifest.Headers, project.Manifest.Title, clearTitle, clearTOC, clearChapterStart, clearBlank)
 	generateHeaderFooterPageRules(&rules, "footer", project.Manifest.Footers, project.Manifest.Title, clearTitle, clearTOC, clearChapterStart, clearBlank)
 	return rules.String(), nil
-}
-
-func (pagination PaginationConfig) EvenPositionOr(fallback string) string {
-	if pagination.EvenPosition != "" {
-		return pagination.EvenPosition
-	}
-	return fallback
-}
-
-func (pagination PaginationConfig) OddPositionOr(fallback string) string {
-	if pagination.OddPosition != "" {
-		return pagination.OddPosition
-	}
-	return fallback
-}
-
-func headerFooterHasPageNumber(config HeaderFooterConfig) bool {
-	if !boolValue(config.Enabled, false) {
-		return false
-	}
-	for _, content := range []MarginContentConfig{config.Even, config.Odd, config.Title, config.TOC, config.ChapterStart, config.Blank} {
-		if content.Left == "pageNumber" || content.Center == "pageNumber" || content.Right == "pageNumber" {
-			return true
-		}
-	}
-	return false
 }
 
 func writeClearMarginBoxes(rules *strings.Builder, pageName string) {
@@ -591,17 +554,17 @@ func generateHeaderFooterPageRules(rules *strings.Builder, kind string, config H
 	if !boolValue(config.Enabled, false) {
 		return
 	}
-	generateMarginContentRules(rules, kind, ":left", config.Even, config, bookTitle, clearTitle, clearTOC, clearChapterStart, clearBlank)
-	generateMarginContentRules(rules, kind, ":right", config.Odd, config, bookTitle, clearTitle, clearTOC, clearChapterStart, clearBlank)
+	generateMarginContentRules(rules, kind, ":left", config.Even, config, bookTitle)
+	generateMarginContentRules(rules, kind, ":right", config.Odd, config, bookTitle)
 	generateNamedMarginContentRules(rules, kind, "title", config.Title, config, bookTitle, clearTitle, clearTOC, clearChapterStart, clearBlank)
 	generateNamedMarginContentRules(rules, kind, "toc", config.TOC, config, bookTitle, clearTitle, clearTOC, clearChapterStart, clearBlank)
 	generateNamedMarginContentRules(rules, kind, "chapter", config.ChapterStart, config, bookTitle, clearTitle, clearTOC, clearChapterStart, clearBlank)
 	generateNamedMarginContentRules(rules, kind, "blank", config.Blank, config, bookTitle, clearTitle, clearTOC, clearChapterStart, clearBlank)
 }
 
-func generateMarginContentRules(rules *strings.Builder, kind, pageSide string, content MarginContentConfig, config HeaderFooterConfig, bookTitle string, clearTitle, clearTOC, clearChapterStart, clearBlank bool) {
+func generateMarginContentRules(rules *strings.Builder, kind, pageSide string, content MarginContentConfig, config HeaderFooterConfig, bookTitle string) {
 	fmt.Fprintf(rules, "@page%s { ", pageSide)
-	writeMarginContent(rules, kind, content, config, bookTitle, clearTitle, clearTOC, clearChapterStart, clearBlank)
+	writeMarginContent(rules, kind, content, config, bookTitle)
 	rules.WriteString("}\n")
 }
 
@@ -635,11 +598,11 @@ func generateNamedMarginContentRules(rules *strings.Builder, kind, pageName stri
 		selector = ":blank"
 	}
 	fmt.Fprintf(rules, "@page %s { ", selector)
-	writeMarginContent(rules, kind, content, config, bookTitle, clearTitle, clearTOC, clearChapterStart, clearBlank)
+	writeMarginContent(rules, kind, content, config, bookTitle)
 	rules.WriteString("}\n")
 }
 
-func writeMarginContent(rules *strings.Builder, kind string, content MarginContentConfig, config HeaderFooterConfig, bookTitle string, clearTitle, clearTOC, clearChapterStart, clearBlank bool) {
+func writeMarginContent(rules *strings.Builder, kind string, content MarginContentConfig, config HeaderFooterConfig, bookTitle string) {
 	for positionName, token := range map[string]string{"left": content.Left, "center": content.Center, "right": content.Right} {
 		if token == "" {
 			continue
@@ -655,12 +618,6 @@ func writeMarginContent(rules *strings.Builder, kind string, content MarginConte
 		}
 		fmt.Fprintf(rules, "@%s { content: %s; padding-%s: %s; } ", box, runningTokenCSS(token, bookTitle), strings.Split(box, "-")[0], gap)
 	}
-}
-
-func generatePositionRules(rules *strings.Builder, position string, even *bool) {
-	_ = rules
-	_ = position
-	_ = even
 }
 
 func runningTokenCSS(token, title string) string {

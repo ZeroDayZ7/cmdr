@@ -160,7 +160,7 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 	out.WriteByte('\n')
 	out.WriteString(pageCSS)
 	out.WriteString("</style>\n</head>\n<body>\n")
-	fmt.Fprintf(&out, `<header class="title-page"><p class="eyebrow">%s</p><h1>%s</h1>`, html.EscapeString(strings.ToUpper(project.Manifest.Language)), html.EscapeString(project.Manifest.Title))
+	fmt.Fprintf(&out, `<header class="title-page"><span class="cmdr-page-marker">CMDRPAGE:title</span><p class="eyebrow">%s</p><h1>%s</h1>`, html.EscapeString(strings.ToUpper(project.Manifest.Language)), html.EscapeString(project.Manifest.Title))
 	if project.Manifest.Subtitle != "" {
 		fmt.Fprintf(&out, `<p class="subtitle">%s</p>`, html.EscapeString(project.Manifest.Subtitle))
 	}

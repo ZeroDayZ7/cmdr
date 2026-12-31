@@ -15,6 +15,24 @@ import (
 )
 
 var tocMarkerPattern = regexp.MustCompile(`CMDRPAGE:toc`)
+var titleMarkerPattern = regexp.MustCompile(`CMDRPAGE:title`)
+
+type SpecialPages struct {
+	Title   map[int]bool
+	TOC     map[int]bool
+	Chapter map[int]bool
+	Blank   map[int]bool
+}
+
+type SpecialPageKind string
+
+const (
+	SpecialPageNormal       SpecialPageKind = "normal"
+	SpecialPageTitle        SpecialPageKind = "title"
+	SpecialPageTOC          SpecialPageKind = "toc"
+	SpecialPageChapterStart SpecialPageKind = "chapterStart"
+	SpecialPageBlank        SpecialPageKind = "blank"
+)
 
 func applyPageNumberOverlay(project *Project, inputPath, outputPath string) error {
 	pagination := project.Manifest.Pagination
@@ -27,13 +45,9 @@ func applyPageNumberOverlay(project *Project, inputPath, outputPath string) erro
 		return fmt.Errorf("count PDF pages for page-number overlay: %w", err)
 	}
 
-	tocPages, blankPages, err := detectSpecialPDFPages(inputPath)
+	specialPages, err := detectSpecialPageMap(project, inputPath)
 	if err != nil {
 		return err
-	}
-	chapterPages, err := extractHeadingMarkerPages(inputPath)
-	if err != nil {
-		return fmt.Errorf("map chapter pages for page-number overlay: %w", err)
 	}
 
 	stamps := make(map[int][]*model.Watermark)
@@ -43,21 +57,13 @@ func applyPageNumberOverlay(project *Project, inputPath, outputPath string) erro
 	}
 
 	for physicalPage := 1; physicalPage <= pageCount; physicalPage++ {
-		if physicalPage == 1 && boolValue(pagination.HideOnTitle, true) {
-			continue
-		}
-		if boolValue(pagination.HideOnTOC, false) && tocPages[physicalPage] {
-			continue
-		}
-		if boolValue(pagination.HideOnChapterStart, false) && pageIsChapterStart(project, physicalPage, chapterPages) {
-			continue
-		}
-		if boolValue(pagination.HideOnBlank, true) && blankPages[physicalPage] {
+		kind := classifySpecialPage(project, physicalPage, specialPages)
+		if pageKindHidden(project, kind) {
 			continue
 		}
 
 		visibleNumber := startAt + physicalPage - 1
-		pageStamps := overlayStampsForPage(project, physicalPage, visibleNumber)
+		pageStamps := overlayStampsForSpecialPage(project, physicalPage, visibleNumber, kind)
 		if len(pageStamps) > 0 {
 			stamps[physicalPage] = pageStamps
 		}
@@ -72,21 +78,70 @@ func applyPageNumberOverlay(project *Project, inputPath, outputPath string) erro
 	return nil
 }
 
-func overlayStampsForPage(project *Project, physicalPage, visibleNumber int) []*model.Watermark {
-	result := make([]*model.Watermark, 0, 2)
-	pagination := project.Manifest.Pagination
-
-	if wm := explicitOverlayStamps(project, physicalPage, visibleNumber, "header"); len(wm) > 0 {
-		result = append(result, wm...)
+func classifySpecialPage(project *Project, physicalPage int, pages SpecialPages) SpecialPageKind {
+	if pages.Title[physicalPage] {
+		return SpecialPageTitle
 	}
-	if wm := explicitOverlayStamps(project, physicalPage, visibleNumber, "footer"); len(wm) > 0 {
-		result = append(result, wm...)
+	if pages.Blank[physicalPage] {
+		return SpecialPageBlank
+	}
+	if pages.Chapter[physicalPage] {
+		return SpecialPageChapterStart
+	}
+	if pages.TOC[physicalPage] {
+		return SpecialPageTOC
+	}
+	_ = project
+	return SpecialPageNormal
+}
+
+func pageKindHidden(project *Project, kind SpecialPageKind) bool {
+	pagination := project.Manifest.Pagination
+	switch kind {
+	case SpecialPageTitle:
+		return boolValue(pagination.HideOnTitle, true)
+	case SpecialPageTOC:
+		return boolValue(pagination.HideOnTOC, false)
+	case SpecialPageChapterStart:
+		return boolValue(pagination.HideOnChapterStart, false)
+	case SpecialPageBlank:
+		return boolValue(pagination.HideOnBlank, true)
+	default:
+		return false
+	}
+}
+
+func overlayStampsForSpecialPage(project *Project, physicalPage, visibleNumber int, kind SpecialPageKind) []*model.Watermark {
+	result := make([]*model.Watermark, 0, 2)
+	for _, headerFooterKind := range []string{"header", "footer"} {
+		config := project.Manifest.Footers
+		if headerFooterKind == "header" {
+			config = project.Manifest.Headers
+		}
+		if !boolValue(config.Enabled, false) {
+			continue
+		}
+
+		content, found := specialPageContent(config, kind)
+		if found {
+			result = append(result, pageNumberStamps(project, visibleNumber, headerFooterKind, content)...)
+			continue
+		}
+
+		var parityContent MarginContentConfig
+		if physicalPage%2 == 0 {
+			parityContent = config.Even
+		} else {
+			parityContent = config.Odd
+		}
+		result = append(result, pageNumberStamps(project, visibleNumber, headerFooterKind, parityContent)...)
 	}
 
 	if len(result) > 0 {
 		return result
 	}
 
+	pagination := project.Manifest.Pagination
 	position := pagination.Position
 	if physicalPage%2 == 0 && pagination.EvenPosition != "" {
 		position = pagination.EvenPosition
@@ -96,30 +151,29 @@ func overlayStampsForPage(project *Project, physicalPage, visibleNumber int) []*
 	if position == "" {
 		position = "bottom-center"
 	}
-	if wm := watermarkForPosition(strconv.Itoa(visibleNumber), position, false, project); wm != nil {
+	footer := strings.HasPrefix(position, "bottom-")
+	if wm := watermarkForPosition(strconv.Itoa(visibleNumber), position, footer, project); wm != nil {
 		return []*model.Watermark{wm}
 	}
 	return nil
 }
 
-func explicitOverlayStamps(project *Project, physicalPage, visibleNumber int, kind string) []*model.Watermark {
-	var config HeaderFooterConfig
-	if kind == "header" {
-		config = project.Manifest.Headers
-	} else {
-		config = project.Manifest.Footers
+func specialPageContent(config HeaderFooterConfig, kind SpecialPageKind) (MarginContentConfig, bool) {
+	switch kind {
+	case SpecialPageTitle:
+		return config.Title, config.Title != (MarginContentConfig{})
+	case SpecialPageTOC:
+		return config.TOC, config.TOC != (MarginContentConfig{})
+	case SpecialPageChapterStart:
+		return config.ChapterStart, config.ChapterStart != (MarginContentConfig{})
+	case SpecialPageBlank:
+		return config.Blank, config.Blank != (MarginContentConfig{})
+	default:
+		return MarginContentConfig{}, false
 	}
-	if !boolValue(config.Enabled, false) {
-		return nil
-	}
+}
 
-	var content MarginContentConfig
-	if physicalPage%2 == 0 {
-		content = config.Even
-	} else {
-		content = config.Odd
-	}
-
+func pageNumberStamps(project *Project, visibleNumber int, kind string, content MarginContentConfig) []*model.Watermark {
 	result := make([]*model.Watermark, 0, 1)
 	for positionName, token := range map[string]string{"left": content.Left, "center": content.Center, "right": content.Right} {
 		if token != "pageNumber" {
@@ -244,6 +298,49 @@ func detectSpecialPDFPages(pdfPath string) (map[int]bool, map[int]bool, error) {
 		}
 	}
 	return tocPages, blankPages, nil
+}
+
+func detectSpecialPageMap(project *Project, pdfPath string) (SpecialPages, error) {
+	tocPages, blankPages, err := detectSpecialPDFPages(pdfPath)
+	if err != nil {
+		return SpecialPages{}, err
+	}
+	chapterPages, err := extractHeadingMarkerPages(pdfPath)
+	if err != nil {
+		return SpecialPages{}, fmt.Errorf("map chapter pages for page-number overlay: %w", err)
+	}
+
+	pageMap := SpecialPages{
+		Title: make(map[int]bool), TOC: tocPages, Chapter: make(map[int]bool), Blank: blankPages,
+	}
+	pdftotext, err := exec.LookPath("pdftotext")
+	if err == nil {
+		output, runErr := exec.Command(pdftotext, "-layout", pdfPath, "-").Output()
+		if runErr == nil {
+			for pageNumber, pageText := range strings.Split(string(output), "\f") {
+				if titleMarkerPattern.MatchString(pageText) {
+					pageMap.Title[pageNumber+1] = true
+				}
+			}
+		}
+	}
+	if len(pageMap.Title) == 0 {
+		pageMap.Title[1] = true
+	}
+	used := make(map[string]int)
+	for _, chapter := range project.Manifest.Source.Chapters {
+		chapterID := uniqueHeadingID(slug(chapter.Title), used)
+		markerKey := hexMarkerKey(chapterID)
+		if physicalPage := chapterPages[markerKey]; physicalPage > 0 {
+			pageMap.Chapter[physicalPage] = true
+		}
+	}
+	for _, physicalPage := range chapterPages {
+		if pageIsChapterStart(project, physicalPage, chapterPages) {
+			pageMap.Chapter[physicalPage] = true
+		}
+	}
+	return pageMap, nil
 }
 
 func pageIsChapterStart(project *Project, physicalPage int, chapterPages map[string]int) bool {

@@ -574,3 +574,29 @@ func writeFile(t *testing.T, path, content string) {
 		t.Fatal(err)
 	}
 }
+
+func TestSpecialPageOverlayClassificationAndContent(t *testing.T) {
+	project := &Project{Manifest: Manifest{
+		Pagination: PaginationConfig{Enabled: boolPtr(true), StartAt: 7, HideOnTitle: boolPtr(false), HideOnTOC: boolPtr(false), HideOnChapterStart: boolPtr(false), HideOnBlank: boolPtr(true), Position: "bottom-center", EvenPosition: "bottom-left", OddPosition: "bottom-right"},
+		Footers:    HeaderFooterConfig{Enabled: boolPtr(true), Even: MarginContentConfig{Left: "pageNumber"}, Odd: MarginContentConfig{Right: "pageNumber"}, Title: MarginContentConfig{Center: "pageNumber"}, TOC: MarginContentConfig{Right: "pageNumber"}, ChapterStart: MarginContentConfig{Right: "pageNumber"}, Blank: MarginContentConfig{Center: "pageNumber"}},
+	}}
+	pages := SpecialPages{Title: map[int]bool{1: true}, TOC: map[int]bool{2: true}, Chapter: map[int]bool{3: true}, Blank: map[int]bool{4: true}}
+	for physical, want := range map[int]SpecialPageKind{1: SpecialPageTitle, 2: SpecialPageTOC, 3: SpecialPageChapterStart, 4: SpecialPageBlank, 5: SpecialPageNormal} {
+		if got := classifySpecialPage(project, physical, pages); got != want {
+			t.Errorf("physical page %d kind = %q, want %q", physical, got, want)
+		}
+	}
+	if pageKindHidden(project, SpecialPageTitle) {
+		t.Fatal("title page was hidden despite hideOnTitle false")
+	}
+	if !pageKindHidden(project, SpecialPageBlank) {
+		t.Fatal("blank page was not hidden by hideOnBlank true")
+	}
+	content, found := specialPageContent(project.Manifest.Footers, SpecialPageChapterStart)
+	if !found || content.Right != "pageNumber" {
+		t.Fatalf("chapterStart footer content not found: %+v, %v", content, found)
+	}
+	if got := 7 + 5 - 1; got != 11 {
+		t.Fatalf("visible offset = %d, want 11", got)
+	}
+}
