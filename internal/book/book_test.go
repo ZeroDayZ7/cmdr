@@ -456,6 +456,65 @@ func TestInvalidTypographyAndExternalFont(t *testing.T) {
 	}
 }
 
+func TestTOCManifestDepthAndPageNumbers(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "styles", "technical.css"), "body { background: white; }\n")
+	writeFile(t, filepath.Join(root, "01.md"), "# Rozdział pierwszy\n\n## Podrozdział\n\n### Szczegół\n")
+	writeFile(t, filepath.Join(root, "book.yaml"), "title: Polska książka\ntheme: technical\ntoc:\n  enabled: true\n  depth: 2\n  pageNumbers: true\n  dotLeader: true\npagination:\n  enabled: true\n  startAt: 5\n  hideOnTitle: true\n  position: bottom-center\n  evenPosition: bottom-left\n  oddPosition: bottom-right\nheaders:\n  enabled: true\n  even:\n    center: chapterTitle\n  odd:\n    center: chapterTitle\nfooters:\n  enabled: true\n  even:\n    right: pageNumber\n  odd:\n    right: pageNumber\nsource:\n  chapters:\n    - title: Rozdział pierwszy\n      files:\n        - 01.md")
+	project, err := LoadProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	htmlData, _, err := RenderHTML(project, RenderOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(htmlData)
+	for _, expected := range []string{"toc-level-1", "toc-level-2", "toc-page-number", "CMDRHEADING", "string(chapter)", "counter(page)", "counter-reset: page 5", "@page:left", "@page:right", "@page:first"} {
+		if !strings.Contains(content, expected) {
+			t.Errorf("rendered HTML/CSS missing %q", expected)
+		}
+	}
+	if strings.Contains(content, "toc-level-3") {
+		t.Fatal("TOC depth 2 included level 3")
+	}
+}
+
+func TestTOCAndPaginationInvalidValues(t *testing.T) {
+	invalidTOC := &Manifest{Title: "Test", Source: Source{Chapters: []Chapter{{Title: "C", Files: []string{"01.md"}}}}, TOC: TOCConfig{Depth: 7}}
+	if err := normalizePublicationConfig(invalidTOC); err == nil {
+		t.Fatal("invalid TOC depth was accepted")
+	}
+	invalidPagination := &Manifest{Title: "Test", Source: Source{Chapters: []Chapter{{Title: "C", Files: []string{"01.md"}}}}, Pagination: PaginationConfig{StartAt: -1}}
+	if err := normalizePublicationConfig(invalidPagination); err == nil {
+		t.Fatal("invalid pagination start was accepted")
+	}
+	invalidPosition := &Manifest{Title: "Test", Source: Source{Chapters: []Chapter{{Title: "C", Files: []string{"01.md"}}}}, Pagination: PaginationConfig{Position: "middle"}}
+	if err := normalizePublicationConfig(invalidPosition); err == nil {
+		t.Fatal("invalid pagination position was accepted")
+	}
+	invalidHeader := &Manifest{Title: "Test", Source: Source{Chapters: []Chapter{{Title: "C", Files: []string{"01.md"}}}}, Headers: HeaderFooterConfig{Enabled: boolPtr(true), Odd: MarginContentConfig{Center: "literal"}}}
+	if err := normalizePublicationConfig(invalidHeader); err == nil {
+		t.Fatal("invalid running header token was accepted")
+	}
+}
+
+func TestCountPDFPages(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sample.pdf")
+	writeFile(t, path, "%PDF-1.7\n/Type /Pages /Count 12\n%%EOF")
+	count, err := countPDFPages(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != 12 {
+		t.Fatalf("page count = %d, want 12", count)
+	}
+	writeFile(t, path, "%PDF-1.7\nnot paged\n%%EOF")
+	if _, err := countPDFPages(path); err == nil {
+		t.Fatal("missing PDF page count was accepted")
+	}
+}
+
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

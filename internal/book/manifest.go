@@ -15,18 +15,22 @@ import (
 const ManifestName = "book.yaml"
 
 type Manifest struct {
-	Title      string           `yaml:"title"`
-	Subtitle   string           `yaml:"subtitle,omitempty"`
-	Author     string           `yaml:"author,omitempty"`
-	Language   string           `yaml:"language,omitempty"`
-	Theme      string           `yaml:"theme,omitempty"`
-	Styles     []string         `yaml:"styles,omitempty"`
-	Format     PageFormat       `yaml:"format,omitempty"`
-	Page       PageConfig       `yaml:"page,omitempty"`
-	Typography TypographyConfig `yaml:"typography,omitempty"`
-	Layout     LayoutConfig     `yaml:"layout,omitempty"`
-	Source     Source           `yaml:"source"`
-	Output     Output           `yaml:"output,omitempty"`
+	Title      string             `yaml:"title"`
+	Subtitle   string             `yaml:"subtitle,omitempty"`
+	Author     string             `yaml:"author,omitempty"`
+	Language   string             `yaml:"language,omitempty"`
+	Theme      string             `yaml:"theme,omitempty"`
+	Styles     []string           `yaml:"styles,omitempty"`
+	Format     PageFormat         `yaml:"format,omitempty"`
+	Page       PageConfig         `yaml:"page,omitempty"`
+	Typography TypographyConfig   `yaml:"typography,omitempty"`
+	Layout     LayoutConfig       `yaml:"layout,omitempty"`
+	Pagination PaginationConfig   `yaml:"pagination,omitempty"`
+	TOC        TOCConfig          `yaml:"toc,omitempty"`
+	Headers    HeaderFooterConfig `yaml:"headers,omitempty"`
+	Footers    HeaderFooterConfig `yaml:"footers,omitempty"`
+	Source     Source             `yaml:"source"`
+	Output     Output             `yaml:"output,omitempty"`
 }
 
 type PageConfig struct {
@@ -75,6 +79,34 @@ type LayoutConfig struct {
 	KeepHeadingsTogether bool `yaml:"keepHeadingsTogether,omitempty"`
 	Widows               int  `yaml:"widows,omitempty"`
 	Orphans              int  `yaml:"orphans,omitempty"`
+}
+
+type PaginationConfig struct {
+	Enabled      *bool  `yaml:"enabled,omitempty"`
+	StartAt      int    `yaml:"startAt,omitempty"`
+	HideOnTitle  *bool  `yaml:"hideOnTitle,omitempty"`
+	Position     string `yaml:"position,omitempty"`
+	EvenPosition string `yaml:"evenPosition,omitempty"`
+	OddPosition  string `yaml:"oddPosition,omitempty"`
+}
+
+type TOCConfig struct {
+	Enabled     *bool `yaml:"enabled,omitempty"`
+	Depth       int   `yaml:"depth,omitempty"`
+	PageNumbers *bool `yaml:"pageNumbers,omitempty"`
+	DotLeader   *bool `yaml:"dotLeader,omitempty"`
+}
+
+type HeaderFooterConfig struct {
+	Enabled *bool               `yaml:"enabled,omitempty"`
+	Even    MarginContentConfig `yaml:"even,omitempty"`
+	Odd     MarginContentConfig `yaml:"odd,omitempty"`
+}
+
+type MarginContentConfig struct {
+	Left   string `yaml:"left,omitempty"`
+	Center string `yaml:"center,omitempty"`
+	Right  string `yaml:"right,omitempty"`
 }
 
 type PageFormat struct {

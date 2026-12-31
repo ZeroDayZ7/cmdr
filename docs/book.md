@@ -127,6 +127,30 @@ layout:
   keepHeadingsTogether: true
   widows: 3
   orphans: 3
+pagination:
+  enabled: true
+  startAt: 1
+  hideOnTitle: true
+  position: bottom-center
+  evenPosition: bottom-left
+  oddPosition: bottom-right
+toc:
+  enabled: true
+  depth: 3
+  pageNumbers: true
+  dotLeader: true
+headers:
+  enabled: true
+  even:
+    center: chapterTitle
+  odd:
+    center: chapterTitle
+footers:
+  enabled: true
+  even:
+    left: pageNumber
+  odd:
+    right: pageNumber
 source:
 ```
 
@@ -139,3 +163,7 @@ The legacy manifest format used a flat `format` section for page size and margin
 - `layout`: Manages chapter breaks and heading visibility.
 
 Legacy projects using the `format` section continue to work. If `page` is also present, `page` takes precedence; otherwise `format` is normalized into the new page model.
+
+## Table of contents pagination
+
+Accurate table of contents (TOC) pagination requires an additional PDF pass to map heading locations. CMDR performs a discovery PDF pass, maps hidden heading markers to actual PDF pages, rewrites the TOC, and performs a final stability pass. `pdftotext` is used when available to decode Chromium text reliably. Without `pdftotext`, CMDR does not publish an unverified TOC and reports the missing dependency.

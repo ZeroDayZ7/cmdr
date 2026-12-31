@@ -3,6 +3,7 @@ package book
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"html"
 	"mime"
@@ -106,9 +107,8 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 			}
 			chapter := project.Manifest.Source.Chapters[file.ChapterIndex]
 			chapterID := uniqueHeadingID(slug(chapter.Title), usedIDs)
-			toc = append(toc, Heading{Level: 1, Title: chapter.Title, ID: chapterID})
-			fmt.Fprintf(&body, `<section class="chapter" aria-label="%s">`+"\n", html.EscapeString(chapter.Title))
-			fmt.Fprintf(&body, `<h1 id="%s" class="chapter-title">%s</h1>`+"\n", html.EscapeString(chapterID), html.EscapeString(chapter.Title))
+			markerKey := hex.EncodeToString([]byte(chapterID))
+			fmt.Fprintf(&body, `<span class="cmdr-page-marker">CMDRHEADING:%s</span><h1 id="%s" class="chapter-title">%s</h1>`+"\n", markerKey, html.EscapeString(chapterID), html.EscapeString(chapter.Title))
 			previousChapter = file.ChapterIndex
 		}
 		toc = append(toc, fileHeadings...)
@@ -116,7 +116,7 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 		if err := markdown.Renderer().Render(&rendered, source, document); err != nil {
 			return nil, result, fmt.Errorf("render %s: %w", relativePath(project.Root, file.Path), err)
 		}
-		body.Write(rendered.Bytes())
+		body.Write(insertHeadingMarkers(rendered.Bytes(), fileHeadings))
 	}
 	if previousChapter >= 0 {
 		body.WriteString("</section>\n")
@@ -135,7 +135,11 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 	if err != nil {
 		return nil, result, err
 	}
-	combinedCSS := highlightCSS.String() + "\n" + styles + "\n" + typographyCSS + "\n" + pageCSS
+	paginationCSS, err := generatePaginationCSS(project)
+	if err != nil {
+		return nil, result, err
+	}
+	combinedCSS := highlightCSS.String() + "\n" + styles + "\n" + typographyCSS + "\n" + paginationCSS + "\n" + pageCSS
 	if err := validateEmbeddedCSS([]byte(combinedCSS)); err != nil {
 		return nil, result, fmt.Errorf("generated CSS: %w", err)
 	}
@@ -151,6 +155,8 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 	out.WriteByte('\n')
 	out.WriteString(typographyCSS)
 	out.WriteByte('\n')
+	out.WriteString(paginationCSS)
+	out.WriteByte('\n')
 	out.WriteString(pageCSS)
 	out.WriteString("</style>\n</head>\n<body>\n")
 	fmt.Fprintf(&out, `<header class="title-page"><p class="eyebrow">%s</p><h1>%s</h1>`, html.EscapeString(strings.ToUpper(project.Manifest.Language)), html.EscapeString(project.Manifest.Title))
@@ -160,11 +166,23 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 	if project.Manifest.Author != "" {
 		fmt.Fprintf(&out, `<p class="author">%s</p>`, html.EscapeString(project.Manifest.Author))
 	}
-	out.WriteString("</header>\n<nav class=\"toc\" aria-label=\"Table of contents\"><h1>Spis treści</h1><ul>\n")
-	for _, heading := range toc {
-		fmt.Fprintf(&out, `<li class="toc-level-%d"><a href="#%s">%s</a></li>`+"\n", heading.Level, html.EscapeString(heading.ID), html.EscapeString(heading.Title))
+	if !boolValue(project.Manifest.TOC.Enabled, true) {
+		out.WriteString("</header>\n")
+	} else {
+		out.WriteString("</header>\n<nav class=\"toc\" aria-label=\"Table of contents\"><h1>Spis treści</h1><ul>\n")
+		for _, heading := range toc {
+			if heading.Level > project.Manifest.TOC.Depth {
+				continue
+			}
+			if boolValue(project.Manifest.TOC.PageNumbers, true) {
+				fmt.Fprintf(&out, `<li class="toc-level-%d"><a href="#%s">%s</a><span class="toc-page-number" data-target="#%s"></span></li>`+"\n", heading.Level, html.EscapeString(heading.ID), html.EscapeString(heading.Title), html.EscapeString(heading.ID))
+			} else {
+				fmt.Fprintf(&out, `<li class="toc-level-%d"><a href="#%s">%s</a></li>`+"\n", heading.Level, html.EscapeString(heading.ID), html.EscapeString(heading.Title))
+			}
+		}
+		out.WriteString("</ul></nav>\n")
 	}
-	out.WriteString("</ul><p class=\"toc-pagination-note\">Spis treści zawiera odnośniki do nagłówków. Numery stron nie są wyliczane w tej wersji.</p></nav>\n<main>\n")
+	out.WriteString("<main>\n")
 	out.WriteString(body.String())
 	out.WriteString("</main>\n</body>\n</html>\n")
 	return []byte(out.String()), result, nil
@@ -543,4 +561,22 @@ func relativePath(root, path string) string {
 		return filepath.ToSlash(rel)
 	}
 	return filepath.ToSlash(path)
+}
+
+func boolValue(value *bool, fallback bool) bool {
+	if value == nil {
+		return fallback
+	}
+	return *value
+}
+
+func insertHeadingMarkers(rendered []byte, headings []Heading) []byte {
+	out := append([]byte(nil), rendered...)
+	for _, heading := range headings {
+		pattern := regexp.MustCompile(`<h([1-6])([^>]*\bid="` + regexp.QuoteMeta(heading.ID) + `"[^>]*)>`)
+		markerKey := hex.EncodeToString([]byte(heading.ID))
+		marker := []byte(`<span class="cmdr-page-marker">CMDRHEADING:` + markerKey + `</span><h$1$2>`)
+		out = pattern.ReplaceAll(out, marker)
+	}
+	return out
 }

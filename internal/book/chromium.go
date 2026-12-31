@@ -8,7 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -322,7 +324,45 @@ func BuildPDFWithBrowserContext(ctx context.Context, project *Project, htmlPath,
 		return err
 	}
 	if err := validatePDF(candidatePath); err != nil {
-		return fmt.Errorf("chromium produced an invalid PDF: %w", err)
+		return fmt.Errorf("chromium produced an invalid PDF on pass 1: %w", err)
+	}
+	firstPageCount, err := countPDFPages(candidatePath)
+	if err != nil {
+		return fmt.Errorf("count PDF pages on pass 1: %w", err)
+	}
+	if project != nil && boolValue(project.Manifest.TOC.Enabled, true) && boolValue(project.Manifest.TOC.PageNumbers, true) {
+		if err := rewriteTOCPageNumbers(project, htmlPath, candidatePath); err != nil {
+			return fmt.Errorf("pagination TOC pass: %w", err)
+		}
+	}
+	if err := os.Remove(candidatePath); err != nil {
+		return fmt.Errorf("prepare final pagination pass: %w", err)
+	}
+	if err := runChromium(ctx, executable, args); err != nil {
+		return fmt.Errorf("final pagination pass: %w", err)
+	}
+	if err := validatePDF(candidatePath); err != nil {
+		return fmt.Errorf("chromium produced an invalid PDF on final pass: %w", err)
+	}
+	secondPageCount, err := countPDFPages(candidatePath)
+	if err != nil {
+		return fmt.Errorf("count PDF pages on final pass: %w", err)
+	}
+	if err := os.Remove(candidatePath); err != nil {
+		return fmt.Errorf("prepare pagination stability pass: %w", err)
+	}
+	if err := runChromium(ctx, executable, args); err != nil {
+		return fmt.Errorf("pagination stability pass: %w", err)
+	}
+	if err := validatePDF(candidatePath); err != nil {
+		return fmt.Errorf("chromium produced an invalid PDF on stability pass: %w", err)
+	}
+	thirdPageCount, err := countPDFPages(candidatePath)
+	if err != nil {
+		return fmt.Errorf("count PDF pages on stability pass: %w", err)
+	}
+	if firstPageCount != secondPageCount || secondPageCount != thirdPageCount {
+		return fmt.Errorf("unstable pagination: discovery/final/stability pass produced %d/%d/%d pages", firstPageCount, secondPageCount, thirdPageCount)
 	}
 	if err := replaceFile(candidatePath, outputPath); err != nil {
 		return fmt.Errorf("atomically install PDF: %w", err)
@@ -378,6 +418,30 @@ func validatePDF(path string) error {
 		return fmt.Errorf("missing PDF EOF marker")
 	}
 	return nil
+}
+
+var pdfCountPattern = regexp.MustCompile(`/Count\s+([0-9]+)`)
+
+func countPDFPages(path string) (int, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0, err
+	}
+	matches := pdfCountPattern.FindAllSubmatch(data, -1)
+	if len(matches) == 0 {
+		return 0, fmt.Errorf("PDF catalog page count not found")
+	}
+	count := 0
+	for _, match := range matches {
+		parsed, err := strconv.Atoi(string(match[1]))
+		if err == nil && parsed > count {
+			count = parsed
+		}
+	}
+	if count < 1 {
+		return 0, fmt.Errorf("PDF page count is invalid")
+	}
+	return count, nil
 }
 
 func runChromium(ctx context.Context, executable string, args []string) error {

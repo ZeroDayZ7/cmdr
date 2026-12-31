@@ -91,6 +91,9 @@ func normalizePublicationConfig(manifest *Manifest) error {
 	if manifest.Layout.Orphans < 0 || manifest.Layout.Orphans > 10 {
 		return fmt.Errorf("layout.orphans must be between 0 and 10")
 	}
+	if err := normalizePaginationConfig(&manifest.Pagination, &manifest.TOC, &manifest.Headers, &manifest.Footers); err != nil {
+		return err
+	}
 
 	manifest.Format = PageFormat{
 		PageSize:      manifest.Page.Size,
@@ -374,6 +377,184 @@ func resolveManifestFont(root, font, alias string) (string, string, error) {
 
 func cssFontFamily(font string) string {
 	escaped := strings.ReplaceAll(font, "\\", "\\\\")
+	escaped = strings.ReplaceAll(escaped, "\"", "\\\"")
+	return fmt.Sprintf("%q", escaped)
+}
+
+func normalizePaginationConfig(pagination *PaginationConfig, toc *TOCConfig, headers *HeaderFooterConfig, footers *HeaderFooterConfig) error {
+	if pagination.Enabled == nil {
+		pagination.Enabled = boolPtr(true)
+	}
+	if pagination.HideOnTitle == nil {
+		pagination.HideOnTitle = boolPtr(true)
+	}
+	if pagination.StartAt == 0 {
+		pagination.StartAt = 1
+	}
+	if pagination.StartAt < 1 {
+		return fmt.Errorf("pagination.startAt must be greater than zero")
+	}
+	for name, position := range map[string]string{"pagination.position": pagination.Position, "pagination.evenPosition": pagination.EvenPosition, "pagination.oddPosition": pagination.OddPosition} {
+		if position != "" && !validMarginPosition(position) {
+			return fmt.Errorf("unsupported %s %q", name, position)
+		}
+	}
+	if pagination.Position == "" {
+		pagination.Position = "bottom-center"
+	}
+	if toc.Enabled == nil {
+		toc.Enabled = boolPtr(true)
+	}
+	if toc.Depth == 0 {
+		toc.Depth = 3
+	}
+	if toc.Depth < 1 || toc.Depth > 6 {
+		return fmt.Errorf("toc.depth must be between 1 and 6")
+	}
+	if toc.PageNumbers == nil {
+		toc.PageNumbers = boolPtr(true)
+	}
+	if toc.DotLeader == nil {
+		toc.DotLeader = boolPtr(true)
+	}
+	if headers.Enabled == nil {
+		headers.Enabled = boolPtr(false)
+	}
+	if footers.Enabled == nil {
+		footers.Enabled = boolPtr(false)
+	}
+	for name, config := range map[string]HeaderFooterConfig{"headers": *headers, "footers": *footers} {
+		if config.Enabled != nil && *config.Enabled {
+			for sideName, content := range map[string]MarginContentConfig{"even": config.Even, "odd": config.Odd} {
+				for positionName, value := range map[string]string{"left": content.Left, "center": content.Center, "right": content.Right} {
+					if value != "" && !validRunningToken(value) {
+						return fmt.Errorf("unsupported %s.%s.%s %q", name, sideName, positionName, value)
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func boolPtr(value bool) *bool {
+	return &value
+}
+
+func validMarginPosition(position string) bool {
+	switch strings.ToLower(position) {
+	case "top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right":
+		return true
+	default:
+		return false
+	}
+}
+
+func validRunningToken(token string) bool {
+	switch strings.TrimSpace(token) {
+	case "bookTitle", "chapterTitle", "pageNumber":
+		return true
+	default:
+		return false
+	}
+}
+
+func generatePaginationCSS(project *Project) (string, error) {
+	var rules strings.Builder
+	toc := project.Manifest.TOC
+	if boolValue(toc.Enabled, true) {
+		rules.WriteString(".toc ul { list-style: none; }\n.toc li { display: flex; align-items: baseline; }\n.toc li > a { flex: 1; }\n")
+		if boolValue(toc.DotLeader, true) {
+			rules.WriteString(".toc li > a { border-bottom: 1px dotted currentColor; }\n")
+		}
+		if boolValue(toc.PageNumbers, true) {
+			rules.WriteString(".toc-page-number { margin-left: .5em; min-width: 2.5em; text-align: right; }\n")
+		}
+	}
+	rules.WriteString(".chapter-title { string-set: chapter content(text); }\n.cmdr-page-marker { display: inline; font-size: 1pt; color: transparent; }\n")
+	pagination := project.Manifest.Pagination
+	if !boolValue(pagination.Enabled, true) {
+		return rules.String(), nil
+	}
+	fmt.Fprintf(&rules, "@page { counter-reset: page %d; }\n", pagination.StartAt)
+	basePosition := pagination.Position
+	if basePosition == "" {
+		basePosition = "bottom-center"
+	}
+	generatePositionRules(&rules, basePosition, nil)
+	if pagination.EvenPosition != "" {
+		generatePositionRules(&rules, pagination.EvenPosition, boolPtr(false))
+	} else {
+		generatePositionRules(&rules, basePosition, boolPtr(false))
+	}
+	if pagination.OddPosition != "" {
+		generatePositionRules(&rules, pagination.OddPosition, boolPtr(true))
+	} else {
+		generatePositionRules(&rules, basePosition, boolPtr(true))
+	}
+	if boolValue(pagination.HideOnTitle, true) {
+		rules.WriteString("@page:first { ")
+		for _, box := range []string{"top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"} {
+			fmt.Fprintf(&rules, "@%s { content: none; } ", box)
+		}
+		rules.WriteString("}\n")
+	}
+	for name, config := range map[string]HeaderFooterConfig{"header": project.Manifest.Headers, "footer": project.Manifest.Footers} {
+		if !boolValue(config.Enabled, false) {
+			continue
+		}
+		for sideName, content := range map[string]MarginContentConfig{"even": config.Even, "odd": config.Odd} {
+			pageSide := ":left"
+			if sideName == "odd" {
+				pageSide = ":right"
+			}
+			fmt.Fprintf(&rules, "@page%s { ", pageSide)
+			for positionName, token := range map[string]string{"left": content.Left, "center": content.Center, "right": content.Right} {
+				if token == "" {
+					continue
+				}
+				box := "top-" + positionName
+				if name == "footer" {
+					box = "bottom-" + positionName
+				}
+				fmt.Fprintf(&rules, "@%s { content: %s; } ", box, runningTokenCSS(token, project.Manifest.Title))
+			}
+			rules.WriteString("}\n")
+		}
+	}
+	return rules.String(), nil
+}
+
+func generatePositionRules(rules *strings.Builder, position string, even *bool) {
+	if !validMarginPosition(position) {
+		return
+	}
+	selector := ""
+	if even != nil {
+		if *even {
+			selector = ":right"
+		} else {
+			selector = ":left"
+		}
+	}
+	fmt.Fprintf(rules, "@page%s { @%s { content: counter(page); } }\n", selector, position)
+}
+
+func runningTokenCSS(token, title string) string {
+	switch token {
+	case "bookTitle":
+		return cssStringLiteral(title)
+	case "chapterTitle":
+		return "string(chapter)"
+	case "pageNumber":
+		return "counter(page)"
+	default:
+		return "none"
+	}
+}
+
+func cssStringLiteral(value string) string {
+	escaped := strings.ReplaceAll(value, "\\", "\\\\")
 	escaped = strings.ReplaceAll(escaped, "\"", "\\\"")
 	return fmt.Sprintf("%q", escaped)
 }
