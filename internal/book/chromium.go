@@ -18,8 +18,9 @@ import (
 )
 
 const (
-	ChromiumInstallHelp  = "install Google Chrome, Brave, Microsoft Edge, or Chromium and ensure it is on PATH, set `cmdr config set book.browser <path>`, or pass `--browser <path>`"
-	chromiumBuildTimeout = 2 * time.Minute
+	ChromiumInstallHelp = "install Google Chrome, Brave, Microsoft Edge, or Chromium and ensure it is on PATH, set `cmdr config set book.browser <path>`, or pass `--browser <path>`"
+	// This deadline covers three full-document Chromium prints and PDF post-processing.
+	chromiumBuildTimeout = 4 * time.Minute
 )
 
 // FindBrowser searches for a browser executable in the following order:

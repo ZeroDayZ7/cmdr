@@ -673,3 +673,167 @@ func TestCreateProfilesAndSharedStyles(t *testing.T) {
 		})
 	}
 }
+
+func TestRecursiveSourcePartsAndNestedChapters(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "chapters", "01.md"), "# First\n")
+	writeFile(t, filepath.Join(root, "chapters", "02.md"), "# Second\n")
+	writeFile(t, filepath.Join(root, ManifestName), `title: Example
+source:
+  parts:
+    - type: part
+      title: Part One
+      chapters:
+        - type: chapter
+          title: Chapter One
+          files:
+            - chapters/02.md
+            - chapters/01.md
+`)
+	project, err := LoadProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(project.Manifest.Source.Chapters) != 1 {
+		t.Fatalf("flattened chapters = %d, want 1", len(project.Manifest.Source.Chapters))
+	}
+	got := []string{filepath.Base(project.Files[0].Path), filepath.Base(project.Files[1].Path)}
+	if !reflect.DeepEqual(got, []string{"02.md", "01.md"}) {
+		t.Fatalf("recursive explicit order = %v", got)
+	}
+}
+
+func TestRecursiveSourceMultilevelNesting(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "book", "01.md"), "# One\n")
+	writeFile(t, filepath.Join(root, ManifestName), `title: Example
+source:
+  items:
+    - type: part
+      title: Top
+      children:
+        - type: part
+          title: Middle
+          items:
+            - type: chapter
+              title: Inner
+              files:
+                - book/01.md
+`)
+	project, err := LoadProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(project.Manifest.Source.Chapters) != 1 || project.Manifest.Source.Chapters[0].Title != "Inner" {
+		t.Fatalf("unexpected flattened chapters: %+v", project.Manifest.Source.Chapters)
+	}
+}
+
+func TestRecursiveDirectoryExplicitOrderIndependentOfFilesystem(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "chapter", "02.md"), "# Two\n")
+	writeFile(t, filepath.Join(root, "chapter", "10.md"), "# Ten\n")
+	writeFile(t, filepath.Join(root, ManifestName), `title: Example
+source:
+  items:
+    - type: chapter
+      title: Ordered Chapter
+      directory: chapter
+      sort: explicit
+      order:
+        - 10.md
+        - 02.md
+`)
+	project, err := LoadProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []string{filepath.Base(project.Files[0].Path), filepath.Base(project.Files[1].Path)}
+	if !reflect.DeepEqual(got, []string{"10.md", "02.md"}) {
+		t.Fatalf("explicit directory order = %v", got)
+	}
+}
+
+func TestRecursiveSourceRejectsMissingFileAndDirectory(t *testing.T) {
+	t.Run("missing file", func(t *testing.T) {
+		root := t.TempDir()
+		writeFile(t, filepath.Join(root, ManifestName), `title: Example
+source:
+  items:
+    - type: chapter
+      title: Broken
+      files:
+        - missing.md
+`)
+		if _, err := LoadProject(root); err == nil || !strings.Contains(err.Error(), "missing.md") || !strings.Contains(err.Error(), "does not exist") {
+			t.Fatalf("expected missing file error, got %v", err)
+		}
+	})
+
+	t.Run("missing directory", func(t *testing.T) {
+		root := t.TempDir()
+		writeFile(t, filepath.Join(root, ManifestName), `title: Example
+source:
+  items:
+    - type: chapter
+      title: Broken
+      directory: missing
+      sort: natural
+`)
+		if _, err := LoadProject(root); err == nil || !strings.Contains(err.Error(), "missing") || !strings.Contains(err.Error(), "does not exist") {
+			t.Fatalf("expected missing directory error, got %v", err)
+		}
+	})
+}
+
+func TestRecursiveSourceRejectsDuplicatesAndConflict(t *testing.T) {
+	t.Run("duplicate file", func(t *testing.T) {
+		root := t.TempDir()
+		writeFile(t, filepath.Join(root, "01.md"), "# One\n")
+		writeFile(t, filepath.Join(root, ManifestName), `title: Example
+source:
+  items:
+    - type: chapter
+      title: First
+      files:
+        - 01.md
+        - 01.md
+`)
+		if _, err := LoadProject(root); err == nil || !strings.Contains(err.Error(), "duplicate Markdown file") {
+			t.Fatalf("expected duplicate file error, got %v", err)
+		}
+	})
+
+	t.Run("directory and files", func(t *testing.T) {
+		root := t.TempDir()
+		writeFile(t, filepath.Join(root, "01.md"), "# One\n")
+		writeFile(t, filepath.Join(root, ManifestName), `title: Example
+source:
+  items:
+    - type: chapter
+      title: Conflict
+      directory: .
+      sort: natural
+      files:
+        - 01.md
+`)
+		if _, err := LoadProject(root); err == nil || !strings.Contains(err.Error(), "cannot define both directory and files") {
+			t.Fatalf("expected source conflict error, got %v", err)
+		}
+	})
+}
+
+func TestRecursiveSourceRequiresExplicitDirectorySort(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "01.md"), "# One\n")
+	writeFile(t, filepath.Join(root, ManifestName), `title: Example
+source:
+  items:
+    - type: chapter
+      title: Chapter
+      directory: .
+`)
+	if _, err := LoadProject(root); err == nil || !strings.Contains(err.Error(), "requires explicit sort") {
+		t.Fatalf("expected explicit sort error, got %v", err)
+	}
+}
