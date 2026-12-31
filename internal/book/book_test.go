@@ -152,8 +152,8 @@ func TestRenderEmbedsImagesAndBuildsHeadingTOC(t *testing.T) {
 func TestFindBrowserMissingIsActionable(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "not-a-browser")
 	_, err := FindBrowser(missing)
-	if err == nil || !strings.Contains(err.Error(), "install Google Chrome or Chromium") || !strings.Contains(err.Error(), "--browser") {
-		t.Fatalf("expected installation guidance, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "invalid browser from --browser") || !strings.Contains(err.Error(), "valid executable path") {
+		t.Fatalf("expected invalid browser path guidance, got %v", err)
 	}
 }
 

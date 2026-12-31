@@ -1,0 +1,104 @@
+package globalconfig
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func TestPathUsesExistingCMDRDirectory(t *testing.T) {
+	home := t.TempDir()
+	setHome(t, home)
+	if runtime.GOOS == "windows" {
+		appData := filepath.Join(t.TempDir(), "Roaming")
+		t.Setenv("APPDATA", appData)
+	}
+	got, err := Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(home, ".cmdr")
+	if got != want {
+		t.Fatalf("Path = %q, want %q", got, want)
+	}
+	bookPath, err := BookPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bookPath != filepath.Join(want, "book-config.yaml") {
+		t.Fatalf("BookPath = %q", bookPath)
+	}
+}
+
+func TestSetGetUsesSeparateBookConfigAndPreservesOtherFiles(t *testing.T) {
+	home := t.TempDir()
+	setHome(t, home)
+	configDir := filepath.Join(home, ".cmdr")
+	if err := os.MkdirAll(configDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	otherPath := filepath.Join(configDir, "profiles.json")
+	const otherContents = `{"preserve":true}`
+	if err := os.WriteFile(otherPath, []byte(otherContents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	path, err := Set("book.browser", `C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantPath := filepath.Join(configDir, BookFileName)
+	if path != wantPath {
+		t.Fatalf("Set path=%q, want %q", path, wantPath)
+	}
+	value, err := Get("book.browser")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value != `C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe` {
+		t.Fatalf("browser config=%q", value)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "book:") || !strings.Contains(string(data), "browser:") {
+		t.Fatalf("expected a module-local browser key without redundant book nesting:\n%s", data)
+	}
+	unchanged, err := os.ReadFile(otherPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(unchanged) != otherContents {
+		t.Fatalf("other configuration was modified: %s", unchanged)
+	}
+	if _, err := os.Stat(filepath.Join(configDir, "config.yaml")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected shared config.yaml was created: err=%v", err)
+	}
+}
+
+func TestGetMissingKey(t *testing.T) {
+	setHome(t, t.TempDir())
+	if _, err := Get("book.browser"); !errors.Is(err, ErrKeyNotFound) {
+		t.Fatalf("Get missing key error=%v, want ErrKeyNotFound", err)
+	}
+}
+
+func TestRejectInvalidOrUnroutedKeys(t *testing.T) {
+	setHome(t, t.TempDir())
+	if _, err := Set("book..browser", "path"); err == nil {
+		t.Fatal("expected invalid key error")
+	}
+	if _, err := Set("other.enabled", "true"); err == nil || !strings.Contains(err.Error(), "supported key pattern is book.*") {
+		t.Fatalf("expected unrelated key routing error, got %v", err)
+	}
+}
+
+func setHome(t *testing.T, home string) {
+	t.Helper()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+}

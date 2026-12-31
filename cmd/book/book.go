@@ -199,7 +199,7 @@ func newBuildCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVarP(&output, "output", "o", "", "PDF output path (relative paths are relative to the project)")
 	cmd.Flags().BoolVar(&force, "force", false, "replace an existing PDF")
-	cmd.Flags().StringVar(&browser, "browser", "", "path to Chrome/Chromium (or set CHROME_BIN)")
+	cmd.Flags().StringVar(&browser, "browser", "", "override the browser from global config or CHROME_BIN")
 	cmd.Flags().StringVar(&theme, "theme", "", "theme name or CSS file path, relative to the project")
 	return cmd
 }

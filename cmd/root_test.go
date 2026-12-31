@@ -82,6 +82,19 @@ func TestBookCommandsAreRegistered(t *testing.T) {
 	}
 }
 
+func TestGlobalConfigCommandIsRegistered(t *testing.T) {
+	config, _, err := rootCmd.Find([]string{"config"})
+	if err != nil || config == nil || config.Name() != "config" {
+		t.Fatalf("global config command is not registered: command=%v err=%v", config, err)
+	}
+	for _, name := range []string{"get", "set", "path"} {
+		child, _, err := config.Find([]string{name})
+		if err != nil || child == nil || child.Name() != name {
+			t.Fatalf("global config command %q is not registered: command=%v err=%v", name, child, err)
+		}
+	}
+}
+
 func TestCustomInitCommand(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("USERPROFILE", home)

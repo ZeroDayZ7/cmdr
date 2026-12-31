@@ -22,7 +22,21 @@ Useful operations:
 - `cmdr book build <directory> [--output file.pdf] [--force] [--browser path] [--theme name-or-css]` invokes headless Chrome/Chromium.
 - `cmdr book info <directory>` displays metadata and source counts.
 
-Relative output paths are resolved from the project root. Existing PDF files are not replaced unless `--force` is set. `CHROME_BIN` can identify a browser executable; otherwise CMDR looks on `PATH` and in common Windows/Linux installation locations. Install Google Chrome or Chromium if none is detected, or pass `--browser` with the executable path. Linux headless execution uses `--no-sandbox` because some CI/container environments require it.
+Relative output paths are resolved from the project root. Existing PDF files are not replaced unless `--force` is set. Set the browser once in the Book module configuration rather than in each project:
+
+```powershell
+cmdr config set book.browser "C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe"
+cmdr config get book.browser
+cmdr config path
+```
+
+The file is `<user-home>/.cmdr/book-config.yaml` on every supported platform (for example, `C:\Users\Neo\.cmdr\book-config.yaml` on Windows). `cmdr config path` prints the existing CMDR configuration directory. Dotted keys are routed to the owning module file: `book.browser` is stored as the module-local `browser` property, without a redundant `book` mapping. The YAML is:
+
+```yaml
+browser: 'C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe'
+```
+
+Browser priority is `book build --browser`, the user-level `book.browser` module setting, `CHROME_BIN`, then automatic discovery in this order: Google Chrome, Brave, Microsoft Edge, Chromium. A configured path must refer to a regular executable file. If it is invalid, CMDR reports which setting failed and how to correct it rather than silently selecting another browser. When no path is configured, CMDR searches `PATH` and common platform installation locations; install one of the supported browsers if discovery fails. Linux headless execution uses `--no-sandbox` because some CI/container environments require it.
 
 ## Manifest
 

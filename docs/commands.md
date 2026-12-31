@@ -1,5 +1,17 @@
 # Command reference
 
+## Module configuration routing
+
+The root `config` command routes dotted keys to their owning module's file in CMDR's existing `<user-home>/.cmdr` directory. For example, Book settings are stored independently in `book-config.yaml`:
+
+```bash
+cmdr config set book.browser "/usr/bin/google-chrome"
+cmdr config get book.browser
+cmdr config path
+```
+
+The `config path` command prints the main `.cmdr` directory; on Windows this is typically `C:\Users\<name>\.cmdr`. `book.browser` is represented as a `browser:` YAML property inside `book-config.yaml`. This routing does not move or rewrite other module configuration files. Feature-specific commands such as `cmdr ask config` retain their existing configuration formats.
+
 ## Build and test
 
 ```bash
