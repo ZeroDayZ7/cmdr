@@ -82,12 +82,15 @@ type LayoutConfig struct {
 }
 
 type PaginationConfig struct {
-	Enabled      *bool  `yaml:"enabled,omitempty"`
-	StartAt      int    `yaml:"startAt,omitempty"`
-	HideOnTitle  *bool  `yaml:"hideOnTitle,omitempty"`
-	Position     string `yaml:"position,omitempty"`
-	EvenPosition string `yaml:"evenPosition,omitempty"`
-	OddPosition  string `yaml:"oddPosition,omitempty"`
+	Enabled            *bool  `yaml:"enabled,omitempty"`
+	StartAt            int    `yaml:"startAt,omitempty"`
+	HideOnTitle        *bool  `yaml:"hideOnTitle,omitempty"`
+	HideOnTOC          *bool  `yaml:"hideOnTOC,omitempty"`
+	HideOnChapterStart *bool  `yaml:"hideOnChapterStart,omitempty"`
+	HideOnBlank        *bool  `yaml:"hideOnBlank,omitempty"`
+	Position           string `yaml:"position,omitempty"`
+	EvenPosition       string `yaml:"evenPosition,omitempty"`
+	OddPosition        string `yaml:"oddPosition,omitempty"`
 }
 
 type TOCConfig struct {
@@ -98,9 +101,15 @@ type TOCConfig struct {
 }
 
 type HeaderFooterConfig struct {
-	Enabled *bool               `yaml:"enabled,omitempty"`
-	Even    MarginContentConfig `yaml:"even,omitempty"`
-	Odd     MarginContentConfig `yaml:"odd,omitempty"`
+	Enabled      *bool               `yaml:"enabled,omitempty"`
+	TopGap       string              `yaml:"topGap,omitempty"`
+	BottomGap    string              `yaml:"bottomGap,omitempty"`
+	Even         MarginContentConfig `yaml:"even,omitempty"`
+	Odd          MarginContentConfig `yaml:"odd,omitempty"`
+	Title        MarginContentConfig `yaml:"title,omitempty"`
+	TOC          MarginContentConfig `yaml:"toc,omitempty"`
+	ChapterStart MarginContentConfig `yaml:"chapterStart,omitempty"`
+	Blank        MarginContentConfig `yaml:"blank,omitempty"`
 }
 
 type MarginContentConfig struct {

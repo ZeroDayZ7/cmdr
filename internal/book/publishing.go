@@ -388,6 +388,15 @@ func normalizePaginationConfig(pagination *PaginationConfig, toc *TOCConfig, hea
 	if pagination.HideOnTitle == nil {
 		pagination.HideOnTitle = boolPtr(true)
 	}
+	if pagination.HideOnTOC == nil {
+		pagination.HideOnTOC = boolPtr(false)
+	}
+	if pagination.HideOnChapterStart == nil {
+		pagination.HideOnChapterStart = boolPtr(false)
+	}
+	if pagination.HideOnBlank == nil {
+		pagination.HideOnBlank = boolPtr(true)
+	}
 	if pagination.StartAt == 0 {
 		pagination.StartAt = 1
 	}
@@ -424,8 +433,18 @@ func normalizePaginationConfig(pagination *PaginationConfig, toc *TOCConfig, hea
 		footers.Enabled = boolPtr(false)
 	}
 	for name, config := range map[string]HeaderFooterConfig{"headers": *headers, "footers": *footers} {
+		if err := validatePublicationMeasure(name+".topGap", config.TopGap, false); err != nil {
+			return err
+		}
+		if err := validatePublicationMeasure(name+".bottomGap", config.BottomGap, false); err != nil {
+			return err
+		}
 		if config.Enabled != nil && *config.Enabled {
-			for sideName, content := range map[string]MarginContentConfig{"even": config.Even, "odd": config.Odd} {
+			for sideName, content := range map[string]MarginContentConfig{
+				"even": config.Even, "odd": config.Odd,
+				"title": config.Title, "toc": config.TOC,
+				"chapterStart": config.ChapterStart, "blank": config.Blank,
+			} {
 				for positionName, value := range map[string]string{"left": content.Left, "center": content.Center, "right": content.Right} {
 					if value != "" && !validRunningToken(value) {
 						return fmt.Errorf("unsupported %s.%s.%s %q", name, sideName, positionName, value)
@@ -471,58 +490,172 @@ func generatePaginationCSS(project *Project) (string, error) {
 			rules.WriteString(".toc-page-number { margin-left: .5em; min-width: 2.5em; text-align: right; }\n")
 		}
 	}
-	rules.WriteString(".chapter-title { string-set: chapter content(text); }\n.cmdr-page-marker { display: inline; font-size: 1pt; color: transparent; }\n")
+	rules.WriteString(".title-page { page: title; }\n.toc { page: toc; }\n.chapter { page: chapter; }\n.chapter-title { string-set: chapter content(text); }\n.cmdr-page-marker { display: inline; font-size: 1pt; color: transparent; }\n")
+	usedChapterIDs := make(map[string]int)
+	for _, chapter := range project.Manifest.Source.Chapters {
+		chapterID := uniqueHeadingID(slug(chapter.Title), usedChapterIDs)
+		fmt.Fprintf(&rules, ".chapter-%s { page: chapter-%s; }\n", chapterID, chapterID)
+		generateChapterHeaderFooterRules(&rules, "header", project.Manifest.Headers, chapter.Title, chapterID)
+		generateChapterHeaderFooterRules(&rules, "footer", project.Manifest.Footers, chapter.Title, chapterID)
+	}
+
 	pagination := project.Manifest.Pagination
 	if !boolValue(pagination.Enabled, true) {
 		return rules.String(), nil
 	}
 	fmt.Fprintf(&rules, "@page { counter-reset: page %d; }\n", pagination.StartAt)
+
 	basePosition := pagination.Position
 	if basePosition == "" {
 		basePosition = "bottom-center"
 	}
-	generatePositionRules(&rules, basePosition, nil)
+	footerHasPageNumber := headerFooterHasPageNumber(project.Manifest.Headers) || headerFooterHasPageNumber(project.Manifest.Footers)
+	if !footerHasPageNumber {
+		generatePositionRules(&rules, basePosition, nil)
+		generatePositionRules(&rules, pagination.EvenPositionOr(basePosition), boolPtr(false))
+		generatePositionRules(&rules, pagination.OddPositionOr(basePosition), boolPtr(true))
+	}
+
+	clearTitle := boolValue(pagination.HideOnTitle, true)
+	clearTOC := boolValue(pagination.HideOnTOC, false)
+	clearChapterStart := boolValue(pagination.HideOnChapterStart, false)
+	clearBlank := boolValue(pagination.HideOnBlank, true)
+	if clearTitle {
+		writeClearMarginBoxes(&rules, "title")
+	}
+	if clearTOC {
+		writeClearMarginBoxes(&rules, "toc")
+	}
+	if clearChapterStart {
+		writeClearChapterStartBoxes(&rules)
+	}
+	if clearBlank {
+		writeClearBlankBoxes(&rules)
+	}
+
+	generateHeaderFooterPageRules(&rules, "header", project.Manifest.Headers, project.Manifest.Title, clearTitle, clearTOC, clearChapterStart, clearBlank)
+	generateHeaderFooterPageRules(&rules, "footer", project.Manifest.Footers, project.Manifest.Title, clearTitle, clearTOC, clearChapterStart, clearBlank)
+	return rules.String(), nil
+}
+
+func (pagination PaginationConfig) EvenPositionOr(fallback string) string {
 	if pagination.EvenPosition != "" {
-		generatePositionRules(&rules, pagination.EvenPosition, boolPtr(false))
-	} else {
-		generatePositionRules(&rules, basePosition, boolPtr(false))
+		return pagination.EvenPosition
 	}
+	return fallback
+}
+
+func (pagination PaginationConfig) OddPositionOr(fallback string) string {
 	if pagination.OddPosition != "" {
-		generatePositionRules(&rules, pagination.OddPosition, boolPtr(true))
-	} else {
-		generatePositionRules(&rules, basePosition, boolPtr(true))
+		return pagination.OddPosition
 	}
-	if boolValue(pagination.HideOnTitle, true) {
-		rules.WriteString("@page:first { ")
-		for _, box := range []string{"top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"} {
-			fmt.Fprintf(&rules, "@%s { content: none; } ", box)
+	return fallback
+}
+
+func headerFooterHasPageNumber(config HeaderFooterConfig) bool {
+	if !boolValue(config.Enabled, false) {
+		return false
+	}
+	for _, content := range []MarginContentConfig{config.Even, config.Odd, config.Title, config.TOC, config.ChapterStart, config.Blank} {
+		if content.Left == "pageNumber" || content.Center == "pageNumber" || content.Right == "pageNumber" {
+			return true
 		}
-		rules.WriteString("}\n")
 	}
-	for name, config := range map[string]HeaderFooterConfig{"header": project.Manifest.Headers, "footer": project.Manifest.Footers} {
-		if !boolValue(config.Enabled, false) {
+	return false
+}
+
+func writeClearMarginBoxes(rules *strings.Builder, pageName string) {
+	fmt.Fprintf(rules, "@page %s { ", pageName)
+	for _, box := range []string{"top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"} {
+		fmt.Fprintf(rules, "@%s { content: none; } ", box)
+	}
+	rules.WriteString("}\n")
+}
+
+func writeClearChapterStartBoxes(rules *strings.Builder) {
+	rules.WriteString("@page chapter:first { ")
+	for _, box := range []string{"top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"} {
+		fmt.Fprintf(rules, "@%s { content: none; } ", box)
+	}
+	rules.WriteString("}\n")
+}
+
+func writeClearBlankBoxes(rules *strings.Builder) {
+	rules.WriteString("@page :blank { ")
+	for _, box := range []string{"top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"} {
+		fmt.Fprintf(rules, "@%s { content: none; } ", box)
+	}
+	rules.WriteString("}\n")
+}
+
+func generateHeaderFooterPageRules(rules *strings.Builder, kind string, config HeaderFooterConfig, bookTitle string, clearTitle, clearTOC, clearChapterStart, clearBlank bool) {
+	if !boolValue(config.Enabled, false) {
+		return
+	}
+	generateMarginContentRules(rules, kind, ":left", config.Even, config, bookTitle, clearTitle, clearTOC, clearChapterStart, clearBlank)
+	generateMarginContentRules(rules, kind, ":right", config.Odd, config, bookTitle, clearTitle, clearTOC, clearChapterStart, clearBlank)
+	generateNamedMarginContentRules(rules, kind, "title", config.Title, config, bookTitle, clearTitle, clearTOC, clearChapterStart, clearBlank)
+	generateNamedMarginContentRules(rules, kind, "toc", config.TOC, config, bookTitle, clearTitle, clearTOC, clearChapterStart, clearBlank)
+	generateNamedMarginContentRules(rules, kind, "chapter", config.ChapterStart, config, bookTitle, clearTitle, clearTOC, clearChapterStart, clearBlank)
+	generateNamedMarginContentRules(rules, kind, "blank", config.Blank, config, bookTitle, clearTitle, clearTOC, clearChapterStart, clearBlank)
+}
+
+func generateMarginContentRules(rules *strings.Builder, kind, pageSide string, content MarginContentConfig, config HeaderFooterConfig, bookTitle string, clearTitle, clearTOC, clearChapterStart, clearBlank bool) {
+	fmt.Fprintf(rules, "@page%s { ", pageSide)
+	writeMarginContent(rules, kind, content, config, bookTitle, clearTitle, clearTOC, clearChapterStart, clearBlank)
+	rules.WriteString("}\n")
+}
+
+func generateNamedMarginContentRules(rules *strings.Builder, kind, pageName string, content MarginContentConfig, config HeaderFooterConfig, bookTitle string, clearTitle, clearTOC, clearChapterStart, clearBlank bool) {
+	if content == (MarginContentConfig{}) {
+		return
+	}
+	switch pageName {
+	case "title":
+		if clearTitle {
+			return
+		}
+	case "toc":
+		if clearTOC {
+			return
+		}
+	case "chapter":
+		if clearChapterStart {
+			return
+		}
+	case "blank":
+		if clearBlank {
+			return
+		}
+	}
+	selector := pageName
+	switch pageName {
+	case "chapter":
+		selector = "chapter:first"
+	case "blank":
+		selector = ":blank"
+	}
+	fmt.Fprintf(rules, "@page %s { ", selector)
+	writeMarginContent(rules, kind, content, config, bookTitle, clearTitle, clearTOC, clearChapterStart, clearBlank)
+	rules.WriteString("}\n")
+}
+
+func writeMarginContent(rules *strings.Builder, kind string, content MarginContentConfig, config HeaderFooterConfig, bookTitle string, clearTitle, clearTOC, clearChapterStart, clearBlank bool) {
+	for positionName, token := range map[string]string{"left": content.Left, "center": content.Center, "right": content.Right} {
+		if token == "" {
 			continue
 		}
-		for sideName, content := range map[string]MarginContentConfig{"even": config.Even, "odd": config.Odd} {
-			pageSide := ":left"
-			if sideName == "odd" {
-				pageSide = ":right"
-			}
-			fmt.Fprintf(&rules, "@page%s { ", pageSide)
-			for positionName, token := range map[string]string{"left": content.Left, "center": content.Center, "right": content.Right} {
-				if token == "" {
-					continue
-				}
-				box := "top-" + positionName
-				if name == "footer" {
-					box = "bottom-" + positionName
-				}
-				fmt.Fprintf(&rules, "@%s { content: %s; } ", box, runningTokenCSS(token, project.Manifest.Title))
-			}
-			rules.WriteString("}\n")
+		box := "top-" + positionName
+		gap := config.TopGap
+		if kind == "footer" {
+			box = "bottom-" + positionName
+			gap = config.BottomGap
 		}
+		if gap == "" {
+			gap = "2mm"
+		}
+		fmt.Fprintf(rules, "@%s { content: %s; padding-%s: %s; } ", box, runningTokenCSS(token, bookTitle), strings.Split(box, "-")[0], gap)
 	}
-	return rules.String(), nil
 }
 
 func generatePositionRules(rules *strings.Builder, position string, even *bool) {
@@ -541,7 +674,7 @@ func generatePositionRules(rules *strings.Builder, position string, even *bool) 
 }
 
 func runningTokenCSS(token, title string) string {
-	switch token {
+	switch strings.TrimSpace(token) {
 	case "bookTitle":
 		return cssStringLiteral(title)
 	case "chapterTitle":
@@ -557,4 +690,27 @@ func cssStringLiteral(value string) string {
 	escaped := strings.ReplaceAll(value, "\\", "\\\\")
 	escaped = strings.ReplaceAll(escaped, "\"", "\\\"")
 	return fmt.Sprintf("%q", escaped)
+}
+
+func generateChapterHeaderFooterRules(rules *strings.Builder, kind string, config HeaderFooterConfig, chapterTitle, chapterID string) {
+	if !boolValue(config.Enabled, false) {
+		return
+	}
+	for sideName, content := range map[string]MarginContentConfig{"left": config.Even, "right": config.Odd} {
+		for positionName, token := range map[string]string{"left": content.Left, "center": content.Center, "right": content.Right} {
+			if token != "chapterTitle" {
+				continue
+			}
+			box := "top-" + positionName
+			gap := config.TopGap
+			if kind == "footer" {
+				box = "bottom-" + positionName
+				gap = config.BottomGap
+			}
+			if gap == "" {
+				gap = "2mm"
+			}
+			fmt.Fprintf(rules, "@page chapter-%s:%s { @%s { content: %s; padding-%s: %s; } }\n", chapterID, sideName, box, cssStringLiteral(chapterTitle), strings.Split(box, "-")[0], gap)
+		}
+	}
 }

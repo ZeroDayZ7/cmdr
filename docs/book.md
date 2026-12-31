@@ -147,10 +147,19 @@ headers:
     center: chapterTitle
 footers:
   enabled: true
+  bottomGap: 2mm
   even:
     left: pageNumber
   odd:
     right: pageNumber
+  title:
+    center: pageNumber
+  toc:
+    right: pageNumber
+  chapterStart:
+    right: pageNumber
+  blank:
+    center: pageNumber
 source:
 ```
 

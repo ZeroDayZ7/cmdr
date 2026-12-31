@@ -109,6 +109,7 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 			chapterID := uniqueHeadingID(slug(chapter.Title), usedIDs)
 			markerKey := hex.EncodeToString([]byte(chapterID))
 			fmt.Fprintf(&body, `<span class="cmdr-page-marker">CMDRHEADING:%s</span><h1 id="%s" class="chapter-title">%s</h1>`+"\n", markerKey, html.EscapeString(chapterID), html.EscapeString(chapter.Title))
+			fmt.Fprintf(&body, `<section class="chapter chapter-%s" aria-label="%s">`+"\n", html.EscapeString(chapterID), html.EscapeString(chapter.Title))
 			previousChapter = file.ChapterIndex
 		}
 		toc = append(toc, fileHeadings...)

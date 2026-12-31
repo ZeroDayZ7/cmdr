@@ -470,7 +470,7 @@ func TestTOCManifestDepthAndPageNumbers(t *testing.T) {
 		t.Fatal(err)
 	}
 	content := string(htmlData)
-	for _, expected := range []string{"toc-level-1", "toc-level-2", "toc-page-number", "CMDRHEADING", "string(chapter)", "counter(page)", "counter-reset: page 5", "@page:left", "@page:right", "@page:first"} {
+	for _, expected := range []string{"toc-level-1", "toc-level-2", "toc-page-number", "CMDRHEADING", "string(chapter)", "counter(page)", "counter-reset: page 5", "@page:left", "@page:right", "@page title"} {
 		if !strings.Contains(content, expected) {
 			t.Errorf("rendered HTML/CSS missing %q", expected)
 		}
@@ -512,6 +512,41 @@ func TestCountPDFPages(t *testing.T) {
 	writeFile(t, path, "%PDF-1.7\nnot paged\n%%EOF")
 	if _, err := countPDFPages(path); err == nil {
 		t.Fatal("missing PDF page count was accepted")
+	}
+}
+
+func TestHeaderFooterSpecialPagesAndGaps(t *testing.T) {
+	project := &Project{Manifest: Manifest{
+		Title: "Historia Polski",
+		Pagination: PaginationConfig{
+			Enabled: boolPtr(true), StartAt: 7, HideOnTitle: boolPtr(true),
+			HideOnTOC: boolPtr(true), HideOnChapterStart: boolPtr(false), HideOnBlank: boolPtr(true),
+			Position: "bottom-center", EvenPosition: "bottom-left", OddPosition: "bottom-right",
+		},
+		TOC:     TOCConfig{Enabled: boolPtr(true)},
+		Headers: HeaderFooterConfig{Enabled: boolPtr(true), TopGap: "3mm", Even: MarginContentConfig{Center: "chapterTitle"}, Odd: MarginContentConfig{Center: "chapterTitle"}, ChapterStart: MarginContentConfig{Center: "bookTitle"}},
+		Footers: HeaderFooterConfig{Enabled: boolPtr(true), BottomGap: "4mm", Even: MarginContentConfig{Left: "pageNumber"}, Odd: MarginContentConfig{Right: "pageNumber"}},
+	}}
+	css, err := generatePaginationCSS(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{"counter-reset: page 7", ".title-page { page: title; }", ".toc { page: toc; }", ".chapter { page: chapter; }", "@page title", "@page toc", "@page chapter:first", "@page :blank", "string(chapter)", "padding-top: 3mm", "padding-bottom: 4mm", "counter(page)", "Historia Polski"} {
+		if !strings.Contains(css, expected) {
+			t.Errorf("header/footer CSS missing %q", expected)
+		}
+	}
+}
+
+func TestHeaderFooterValidationLocations(t *testing.T) {
+	manifest := &Manifest{Title: "Test", Source: Source{Chapters: []Chapter{{Title: "C", Files: []string{"01.md"}}}}, Headers: HeaderFooterConfig{Enabled: boolPtr(true), TopGap: "red"}}
+	if err := normalizePublicationConfig(manifest); err == nil || !strings.Contains(err.Error(), "headers.topGap") {
+		t.Fatalf("missing headers.topGap validation: %v", err)
+	}
+
+	manifest = &Manifest{Title: "Test", Source: Source{Chapters: []Chapter{{Title: "C", Files: []string{"01.md"}}}}, Headers: HeaderFooterConfig{Enabled: boolPtr(true), Odd: MarginContentConfig{Right: "literal"}}}
+	if err := normalizePublicationConfig(manifest); err == nil || !strings.Contains(err.Error(), "headers.odd.right") {
+		t.Fatalf("missing headers.odd.right validation: %v", err)
 	}
 }
 

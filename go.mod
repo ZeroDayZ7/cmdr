@@ -18,5 +18,6 @@ require (
 require (
 	github.com/dlclark/regexp2/v2 v2.19.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
+	github.com/pdfcpu/pdfcpu v0.11.1 // indirect
 	github.com/spf13/pflag v1.1.0 // indirect
 )
