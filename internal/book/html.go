@@ -258,6 +258,12 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 }
 
 func RenderMarkdownHTML(markdownPath string) ([]byte, error) {
+	return RenderMarkdownHTMLWithTheme(markdownPath, "technical")
+}
+
+// RenderMarkdownHTMLWithTheme renders one Markdown document using a built-in publication profile,
+// the quick-export profile, or a CSS file relative to the Markdown document.
+func RenderMarkdownHTMLWithTheme(markdownPath, theme string) ([]byte, error) {
 	absPath, err := filepath.Abs(markdownPath)
 	if err != nil {
 		return nil, fmt.Errorf("resolve Markdown path: %w", err)
@@ -309,7 +315,11 @@ func RenderMarkdownHTML(markdownPath string) ([]byte, error) {
 		return nil, fmt.Errorf("render standalone Markdown: %w", err)
 	}
 	title := strings.TrimSuffix(filepath.Base(absPath), filepath.Ext(absPath))
-	css := highlightCSS.String() + "\n" + baseProfileCSSTemplate + "\n" + technicalProfileCSSTemplate + "\n" + "@page { size: A4 portrait; margin: 20mm; }\n@media print { html, body { background: #fff; } body { max-width: none; margin: 0; padding: 0; } }\n"
+	themeCSS, err := standaloneThemeCSS(filepath.Dir(absPath), theme)
+	if err != nil {
+		return nil, err
+	}
+	css := highlightCSS.String() + "\n" + baseProfileCSSTemplate + "\n" + "@page { size: A4 portrait; margin: 20mm; }\n@media print { html, body { background: #fff; } body { max-width: none; margin: 0; padding: 0; } }\n" + themeCSS
 	if err := validateEmbeddedCSS([]byte(css)); err != nil {
 		return nil, fmt.Errorf("standalone HTML CSS: %w", err)
 	}
@@ -318,6 +328,43 @@ func RenderMarkdownHTML(markdownPath string) ([]byte, error) {
 	out.Write(body.Bytes())
 	out.WriteString("</main></body></html>")
 	return []byte(out.String()), nil
+}
+
+func standaloneThemeCSS(documentDir, theme string) (string, error) {
+	theme = strings.TrimSpace(theme)
+	if theme == "" {
+		theme = "quick"
+	}
+	if strings.EqualFold(theme, "quick") {
+		return quickProfileCSSTemplate, nil
+	}
+	if profile := normalizePublicationProfile(theme); profile != "" {
+		return publicationProfileCSS(profile), nil
+	}
+	if filepath.Ext(theme) == "" {
+		return "", fmt.Errorf("unknown PDF theme %q (choose quick, technical, academic, history, classic, modern, or a CSS file)", theme)
+	}
+	cssPath := theme
+	if !filepath.IsAbs(cssPath) {
+		cssPath = filepath.Join(documentDir, cssPath)
+	}
+	relative, err := filepath.Rel(documentDir, cssPath)
+	if err != nil {
+		return "", fmt.Errorf("resolve PDF theme stylesheet: %w", err)
+	}
+	cssPath, err = projectPath(documentDir, filepath.ToSlash(relative))
+	if err != nil {
+		return "", fmt.Errorf("PDF theme stylesheet: %w", err)
+	}
+	content, err := os.ReadFile(cssPath)
+	if err != nil {
+		return "", fmt.Errorf("read PDF theme stylesheet %s: %w", theme, err)
+	}
+	content, err = embedCSSResources(documentDir, filepath.Dir(cssPath), content)
+	if err != nil {
+		return "", fmt.Errorf("PDF theme stylesheet %s: %w", theme, err)
+	}
+	return string(content), nil
 }
 
 func embedStandaloneImage(markdownPath, destination string) (string, error) {

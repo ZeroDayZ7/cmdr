@@ -80,6 +80,28 @@ func TestSetGetUsesSeparateBookConfigAndPreservesOtherFiles(t *testing.T) {
 	}
 }
 
+func TestPDFThemeUsesSeparateModuleConfig(t *testing.T) {
+	home := t.TempDir()
+	setHome(t, home)
+	bookPath, err := Set("book.browser", "browser.exe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pdfPath, err := Set("pdf.theme", "academic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pdfPath != filepath.Join(home, ".cmdr", PDFFileName) || pdfPath == bookPath {
+		t.Fatalf("PDF config path=%q, Book config path=%q", pdfPath, bookPath)
+	}
+	if got, err := Get("pdf.theme"); err != nil || got != "academic" {
+		t.Fatalf("pdf.theme=%q, err=%v", got, err)
+	}
+	if got, err := Get("book.browser"); err != nil || got != "browser.exe" {
+		t.Fatalf("book.browser=%q, err=%v", got, err)
+	}
+}
+
 func TestGetMissingKey(t *testing.T) {
 	setHome(t, t.TempDir())
 	if _, err := Get("book.browser"); !errors.Is(err, ErrKeyNotFound) {
@@ -92,7 +114,7 @@ func TestRejectInvalidOrUnroutedKeys(t *testing.T) {
 	if _, err := Set("book..browser", "path"); err == nil {
 		t.Fatal("expected invalid key error")
 	}
-	if _, err := Set("other.enabled", "true"); err == nil || !strings.Contains(err.Error(), "supported key pattern is book.*") {
+	if _, err := Set("other.enabled", "true"); err == nil || !strings.Contains(err.Error(), "supported key patterns are book.* and pdf.*") {
 		t.Fatalf("expected unrelated key routing error, got %v", err)
 	}
 }

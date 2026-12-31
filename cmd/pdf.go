@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,22 +9,20 @@ import (
 
 	"github.com/spf13/cobra"
 	bookengine "github.com/zerodayz7/cmdr/internal/book"
+	"github.com/zerodayz7/cmdr/internal/globalconfig"
 )
 
 func NewPDFCmd() *cobra.Command {
-	var output, browser, modeValue string
+	var output, browser, theme string
 	var force bool
 	cmd := &cobra.Command{
 		Use:   "pdf <markdown-file>",
 		Short: "Generate a PDF from a single Markdown file",
 		Args:  cobra.ExactArgs(1),
 		Example: `  cmdr pdf rozdzial.md
-  cmdr pdf docs/rozdzial-01.md -o rozdzial-01.pdf`,
+	  cmdr pdf docs/rozdzial-01.md -o rozdzial-01.pdf
+	  cmdr pdf dokument.md --theme academic`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			mode, err := bookengine.ParseBuildMode(modeValue)
-			if err != nil {
-				return err
-			}
 			input, err := filepath.Abs(args[0])
 			if err != nil {
 				return fmt.Errorf("resolve Markdown path: %w", err)
@@ -31,7 +30,16 @@ func NewPDFCmd() *cobra.Command {
 			if !strings.EqualFold(filepath.Ext(input), ".md") {
 				return fmt.Errorf("markdown input must end with .md: %s", input)
 			}
-			htmlData, err := bookengine.RenderMarkdownHTML(input)
+			selectedTheme := strings.TrimSpace(theme)
+			if selectedTheme == "" {
+				selectedTheme, err = globalconfig.Get("pdf.theme")
+				if errors.Is(err, globalconfig.ErrKeyNotFound) {
+					selectedTheme = "quick"
+				} else if err != nil {
+					return fmt.Errorf("load PDF theme configuration: %w", err)
+				}
+			}
+			htmlData, err := bookengine.RenderMarkdownHTMLWithTheme(input, selectedTheme)
 			if err != nil {
 				return err
 			}
@@ -64,7 +72,7 @@ func NewPDFCmd() *cobra.Command {
 				return fmt.Errorf("close temporary standalone HTML: %w", err)
 			}
 			defer func() { _ = os.Remove(tempPath) }()
-			if err := bookengine.BuildPDFModeContext(cmd.Context(), nil, tempPath, outputPath, browser, force, mode); err != nil {
+			if err := bookengine.BuildPDFModeContext(cmd.Context(), nil, tempPath, outputPath, browser, force, bookengine.BuildModeFast); err != nil {
 				return err
 			}
 			cmd.Printf("PDF generated: %s\n", outputPath)
@@ -73,7 +81,7 @@ func NewPDFCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVarP(&output, "output", "o", "", "output PDF path")
 	cmd.Flags().StringVar(&browser, "browser", "", "override the browser from global config or CHROME_BIN")
-	cmd.Flags().StringVar(&modeValue, "mode", "fast", "build mode: fast or full (standalone Markdown always uses one print pass)")
+	cmd.Flags().StringVar(&theme, "theme", "", "PDF theme: quick (default), technical, academic, history, classic, modern, or a CSS file path")
 	cmd.Flags().BoolVar(&force, "force", false, "replace an existing PDF")
 	return cmd
 }

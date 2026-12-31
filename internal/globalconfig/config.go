@@ -14,6 +14,7 @@ import (
 
 const (
 	BookFileName = "book-config.yaml"
+	PDFFileName  = "pdf-config.yaml"
 )
 
 var ErrKeyNotFound = errors.New("configuration key not found")
@@ -32,12 +33,17 @@ func BookPath() (string, error) {
 	return filepath.Join(dir, BookFileName), nil
 }
 
-func Get(key string) (string, error) {
-	moduleKey, err := bookKey(key)
+// PDFPath returns the separate configuration file owned by the standalone PDF exporter.
+func PDFPath() (string, error) {
+	dir, err := Path()
 	if err != nil {
 		return "", err
 	}
-	path, err := BookPath()
+	return filepath.Join(dir, PDFFileName), nil
+}
+
+func Get(key string) (string, error) {
+	moduleKey, path, err := moduleConfig(key)
 	if err != nil {
 		return "", err
 	}
@@ -57,11 +63,7 @@ func Get(key string) (string, error) {
 }
 
 func Set(key, value string) (string, error) {
-	moduleKey, err := bookKey(key)
-	if err != nil {
-		return "", err
-	}
-	path, err := BookPath()
+	moduleKey, path, err := moduleConfig(key)
 	if err != nil {
 		return "", err
 	}
@@ -92,7 +94,7 @@ func Set(key, value string) (string, error) {
 
 	data, err := yaml.Marshal(config)
 	if err != nil {
-		return "", fmt.Errorf("encode Book configuration: %w", err)
+		return "", fmt.Errorf("encode module configuration: %w", err)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", fmt.Errorf("create CMDR configuration directory: %w", err)
@@ -103,15 +105,27 @@ func Set(key, value string) (string, error) {
 	return path, nil
 }
 
-func bookKey(key string) (string, error) {
+func moduleConfig(key string) (string, string, error) {
 	parts, err := keyParts(key)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	if len(parts) < 2 || parts[0] != "book" {
-		return "", fmt.Errorf("configuration key %q is not routed to a module config; supported key pattern is book.*", key)
+	if len(parts) < 2 {
+		return "", "", fmt.Errorf("configuration key %q is not routed to a module config; supported key patterns are book.* and pdf.*", key)
 	}
-	return strings.Join(parts[1:], "."), nil
+	var path string
+	switch parts[0] {
+	case "book":
+		path, err = BookPath()
+	case "pdf":
+		path, err = PDFPath()
+	default:
+		return "", "", fmt.Errorf("configuration key %q is not routed to a module config; supported key patterns are book.* and pdf.*", key)
+	}
+	if err != nil {
+		return "", "", err
+	}
+	return strings.Join(parts[1:], "."), path, nil
 }
 
 func read(path string) (map[string]any, error) {
@@ -120,11 +134,11 @@ func read(path string) (map[string]any, error) {
 		if errors.Is(err, fs.ErrNotExist) {
 			return map[string]any{}, nil
 		}
-		return nil, fmt.Errorf("read Book configuration %s: %w", path, err)
+		return nil, fmt.Errorf("read module configuration %s: %w", path, err)
 	}
 	config := make(map[string]any)
 	if err := yaml.Unmarshal(data, &config); err != nil {
-		return nil, fmt.Errorf("parse Book configuration %s: %w", path, err)
+		return nil, fmt.Errorf("parse module configuration %s: %w", path, err)
 	}
 	if config == nil {
 		config = make(map[string]any)
@@ -167,46 +181,46 @@ func keyParts(key string) ([]string, error) {
 func writeAtomic(path string, data []byte) error {
 	temp, err := os.CreateTemp(filepath.Dir(path), ".config-*.yaml")
 	if err != nil {
-		return fmt.Errorf("create temporary Book configuration: %w", err)
+		return fmt.Errorf("create temporary module configuration: %w", err)
 	}
 	tempPath := temp.Name()
 	defer func() { _ = os.Remove(tempPath) }()
 	if err := temp.Chmod(0o600); err != nil {
 		_ = temp.Close()
-		return fmt.Errorf("secure temporary Book configuration: %w", err)
+		return fmt.Errorf("secure temporary module configuration: %w", err)
 	}
 	if _, err := temp.Write(data); err != nil {
 		_ = temp.Close()
-		return fmt.Errorf("write temporary Book configuration: %w", err)
+		return fmt.Errorf("write temporary module configuration: %w", err)
 	}
 	if err := temp.Close(); err != nil {
-		return fmt.Errorf("close temporary Book configuration: %w", err)
+		return fmt.Errorf("close temporary module configuration: %w", err)
 	}
 	if err := os.Rename(tempPath, path); err == nil {
 		return nil
 	}
 	// Windows rename does not replace an existing file; retain the old config on failure.
-	backup, err := os.CreateTemp(filepath.Dir(path), ".book-config-backup-*.yaml")
+	backup, err := os.CreateTemp(filepath.Dir(path), ".module-config-backup-*.yaml")
 	if err != nil {
-		return fmt.Errorf("create Book configuration backup: %w", err)
+		return fmt.Errorf("create module configuration backup: %w", err)
 	}
 	backupPath := backup.Name()
 	if err := backup.Close(); err != nil {
 		_ = os.Remove(backupPath)
-		return fmt.Errorf("close Book configuration backup: %w", err)
+		return fmt.Errorf("close module configuration backup: %w", err)
 	}
 	if err := os.Remove(backupPath); err != nil {
-		return fmt.Errorf("prepare Book configuration backup: %w", err)
+		return fmt.Errorf("prepare module configuration backup: %w", err)
 	}
 	if err := os.Rename(path, backupPath); err != nil {
-		return fmt.Errorf("replace Book configuration %s: %w", path, err)
+		return fmt.Errorf("replace module configuration %s: %w", path, err)
 	}
 	if err := os.Rename(tempPath, path); err != nil {
 		rollbackErr := os.Rename(backupPath, path)
 		if rollbackErr != nil {
-			return fmt.Errorf("replace Book configuration: %w (could not restore backup %s: %v)", err, backupPath, rollbackErr)
+			return fmt.Errorf("replace module configuration: %w (could not restore backup %s: %v)", err, backupPath, rollbackErr)
 		}
-		return fmt.Errorf("replace Book configuration: %w (previous configuration restored)", err)
+		return fmt.Errorf("replace module configuration: %w (previous configuration restored)", err)
 	}
 	_ = os.Remove(backupPath)
 	return nil

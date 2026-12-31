@@ -22,6 +22,22 @@ Useful operations:
 - `cmdr book build <directory> [--output file.pdf] [--force] [--browser path] [--theme name-or-css]` invokes headless Chrome/Chromium.
 - `cmdr book info <directory>` displays metadata and source counts.
 
+## Quick single-file PDF export
+
+`cmdr pdf <document.md>` independently renders one Markdown file to PDF through the shared Goldmark and headless Chromium components. It does not load `book.yaml`, create a table of contents, add page numbers, or run the multi-pass Book pipeline. By default it writes a sibling PDF with the same base filename; use `-o` to choose another output path and `--force` to replace an existing PDF.
+
+The quick-export stylesheet is the default. Choose any existing built-in publication profile for an individual export, or provide a CSS file relative to the Markdown file:
+
+```powershell
+cmdr pdf notes.md
+cmdr pdf notes.md --theme academic
+cmdr pdf notes.md --theme styles/custom.css -o output/notes.pdf
+cmdr config set pdf.theme modern
+cmdr config get pdf.theme
+```
+
+`--theme` overrides the persistent `pdf.theme` preference. The standalone preference is stored in `<user-home>/.cmdr/pdf-config.yaml` and does not change `book.yaml` or Book's theme. The existing browser selection is reused (`--browser`, `book.browser`, `CHROME_BIN`, then automatic discovery).
+
 Relative output paths are resolved from the project root. Existing PDF files are not replaced unless `--force` is set. Set the browser once in the Book module configuration rather than in each project:
 
 ```powershell

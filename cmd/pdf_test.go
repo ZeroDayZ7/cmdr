@@ -4,14 +4,10 @@ import (
 	"testing"
 )
 
-func TestPDFCommandDefaultsToFastAndSupportsOutput(t *testing.T) {
+func TestPDFCommandSupportsOutputAndTheme(t *testing.T) {
 	cmd := NewPDFCmd()
-	mode, err := cmd.Flags().GetString("mode")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if mode != "fast" {
-		t.Fatalf("standalone PDF mode=%q, want fast", mode)
+	if cmd.Flags().Lookup("mode") != nil {
+		t.Fatal("standalone PDF should not expose Book pipeline modes")
 	}
 	if err := cmd.Flags().Set("output", "docs/result.pdf"); err != nil {
 		t.Fatal(err)
@@ -22,6 +18,12 @@ func TestPDFCommandDefaultsToFastAndSupportsOutput(t *testing.T) {
 	}
 	if got != "docs/result.pdf" {
 		t.Fatalf("-o output=%q", got)
+	}
+	if err := cmd.Flags().Set("theme", "academic"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := cmd.Flags().GetString("theme"); err != nil || got != "academic" {
+		t.Fatalf("--theme=%q, err=%v", got, err)
 	}
 }
 

@@ -92,6 +92,56 @@ func TestStandaloneMarkdownRender(t *testing.T) {
 	}
 }
 
+func TestQuickPDFThemeRendersMarkdownAndPrintStyles(t *testing.T) {
+	dir := t.TempDir()
+	md := filepath.Join(dir, "quick.md")
+	writeFile(t, md, "# Zażółć gęślą jaźń\n\n## Sekcja\n\nTekst `cmdr pdf` oraz **pogrubienie** i [link](https://example.com).\n\n### Kod\n\n```go\nfunc main() {\n\tprintln(\"Cześć\")\n}\n```\n\n#### Poziom czwarty\n\n##### Poziom piąty\n\n###### Poziom szósty\n\n- pierwszy\n- drugi\n\n1. pierwszy\n2. drugi\n\n| Kolumna | Wartość |\n| --- | --- |\n| polska | Łódź |\n\n> Cytat techniczny\n\n---\n")
+
+	html, err := RenderMarkdownHTMLWithTheme(md, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(html)
+	for _, want := range []string{
+		"Zażółć gęślą jaźń", "Cześć", "<h1", "<h2", "<h3", "<h4", "<h5", "<h6", "<code>cmdr pdf</code>",
+		"<ul>", "<ol>", "<table>", "<blockquote>", "<hr", "href=\"https://example.com\"", "padding: 1em 1.15em", "border-radius: 4px",
+		"background: #edf3f8", "@page { size: A4 portrait; margin: 20mm 18mm; }",
+		"break-inside: avoid-page", "color: #203b59", "<meta charset=\"utf-8\"",
+	} {
+		if !strings.Contains(content, want) {
+			t.Errorf("quick standalone HTML missing %q", want)
+		}
+	}
+	if strings.Contains(content, "CMDRPAGE:") || strings.Contains(content, "class=\"toc\"") {
+		t.Fatal("quick standalone PDF unexpectedly used Book TOC or pagination markup")
+	}
+}
+
+func TestStandalonePDFThemeSelectionDoesNotChangeBookProfiles(t *testing.T) {
+	dir := t.TempDir()
+	md := filepath.Join(dir, "themes.md")
+	writeFile(t, md, "# Motywy\n\nKod `inline`.\n")
+	quick, err := RenderMarkdownHTMLWithTheme(md, "quick")
+	if err != nil {
+		t.Fatal(err)
+	}
+	technical, err := RenderMarkdownHTMLWithTheme(md, "technical")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(technical), "CMDR quick-export profile") || !strings.Contains(string(technical), "Technical publication profile") {
+		t.Fatal("selecting quick altered the technical Book profile")
+	}
+	if !strings.Contains(string(quick), "CMDR quick-export profile") || strings.Contains(string(quick), "Technical publication profile") {
+		t.Fatal("quick export did not use its isolated stylesheet")
+	}
+	for _, profile := range []string{"academic", "history", "classic", "modern"} {
+		if _, err := RenderMarkdownHTMLWithTheme(md, profile); err != nil {
+			t.Errorf("theme %q: %v", profile, err)
+		}
+	}
+}
+
 func TestStandaloneMarkdownEmbedsLocalImage(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "small.png"), string([]byte{0x89, 'P', 'N', 'G'}))
