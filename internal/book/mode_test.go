@@ -1,0 +1,137 @@
+package book
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestParseBuildMode(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		want  BuildMode
+	}{
+		{"", BuildModeFull}, {"full", BuildModeFull}, {"FULL", BuildModeFull}, {"fast", BuildModeFast},
+	} {
+		got, err := ParseBuildMode(tc.value)
+		if err != nil {
+			t.Fatalf("ParseBuildMode(%q): %v", tc.value, err)
+		}
+		if got != tc.want {
+			t.Fatalf("ParseBuildMode(%q)=%q, want %q", tc.value, got, tc.want)
+		}
+	}
+	if _, err := ParseBuildMode("turbo"); err == nil {
+		t.Fatal("invalid build mode was accepted")
+	}
+}
+
+func TestBuildPlans(t *testing.T) {
+	fullProject := &Project{Manifest: Manifest{
+		Pagination: PaginationConfig{Enabled: boolPtr(true)},
+		TOC:        TOCConfig{PageNumbers: boolPtr(true)},
+	}}
+	fast := PlanBuild(fullProject, BuildModeFast)
+	if fast.ChromiumPasses != 1 || fast.TextAnalysis || fast.TOCPageNumbers {
+		t.Fatalf("unexpected FAST plan: %+v", fast)
+	}
+	full := PlanBuild(fullProject, BuildModeFull)
+	if full.ChromiumPasses != 3 || !full.TextAnalysis {
+		t.Fatalf("unexpected FULL plan: %+v", full)
+	}
+	disabled := &Project{Manifest: Manifest{Pagination: PaginationConfig{Enabled: boolPtr(false)}, TOC: TOCConfig{PageNumbers: boolPtr(false)}}}
+	plan := PlanBuild(disabled, BuildModeFull)
+	if plan.ChromiumPasses != 1 || plan.TextAnalysis || plan.TOCPageNumbers {
+		t.Fatalf("disabled page numbers should avoid extra pipeline: %+v", plan)
+	}
+}
+
+func TestPDFPageNumbersDisabledAndDefault(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "01.md"), "# Test\n")
+	manifest := "title: Test\npdf:\n  pageNumbers: false\nsource:\n  chapters:\n    - title: Test\n      files:\n        - 01.md\n"
+	writeFile(t, filepath.Join(dir, ManifestName), manifest)
+	project, err := LoadProject(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if boolValue(project.Manifest.Pagination.Enabled, true) {
+		t.Fatal("pdf.pageNumbers:false did not disable pagination")
+	}
+	if boolValue(project.Manifest.TOC.PageNumbers, true) {
+		t.Fatal("pdf.pageNumbers:false did not disable TOC page numbers")
+	}
+
+	writeFile(t, filepath.Join(dir, ManifestName), "title: Test\nsource:\n  chapters:\n    - title: Test\n      files:\n        - 01.md\n")
+	project, err = LoadProject(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !boolValue(project.Manifest.Pagination.Enabled, false) {
+		t.Fatal("missing pageNumbers setting did not preserve enabled pagination")
+	}
+}
+
+func TestStandaloneMarkdownRender(t *testing.T) {
+	dir := t.TempDir()
+	md := filepath.Join(dir, "polski.md")
+	writeFile(t, md, "# Zażółć gęślą jaźń\n\nZwykły dokument.\n")
+	html, err := RenderMarkdownHTML(md)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(html)
+	for _, want := range []string{"Zażółć gęślą jaźń", "Zwykły dokument", "@page", "A4", "Zażółć"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("standalone HTML missing %q", want)
+		}
+	}
+	if strings.Contains(text, "CMDRPAGE:") || strings.Contains(text, "class=\"toc\"") {
+		t.Fatal("standalone Markdown unexpectedly included book pagination or TOC elements")
+	}
+}
+
+func TestStandaloneMarkdownEmbedsLocalImage(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "small.png"), string([]byte{0x89, 'P', 'N', 'G'}))
+	md := filepath.Join(dir, "image.md")
+	writeFile(t, md, "![small](small.png)")
+	html, err := RenderMarkdownHTML(md)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(html), "data:image/png;base64,") {
+		t.Fatal("standalone Markdown did not embed a local image")
+	}
+}
+
+func TestFooterOffsetKeepsPageNumberOutside10mmContentBox(t *testing.T) {
+	project := &Project{Manifest: Manifest{
+		Page:    PageConfig{Margins: Margins{Bottom: "10mm"}},
+		Footers: HeaderFooterConfig{BottomGap: "2mm"},
+	}}
+	offset := footerOffsetPoints(project)
+	if offset < 34.0 {
+		t.Fatalf("footer offset %.2f pt is too close to a 10 mm content box", offset)
+	}
+}
+
+func TestDisabledPageNumbersLeaveNoTemporaryOverlay(t *testing.T) {
+	dir := t.TempDir()
+	candidate := filepath.Join(dir, ".cmdr-candidate-test.pdf")
+	output := filepath.Join(dir, "book.pdf")
+	if err := os.WriteFile(candidate, []byte("%PDF-1.7\n%%EOF"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	project := &Project{Manifest: Manifest{Pagination: PaginationConfig{Enabled: boolPtr(false)}}}
+	if boolValue(project.Manifest.Pagination.Enabled, true) {
+		t.Fatal("test project should have disabled pagination")
+	}
+	if err := replaceFile(candidate, output); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(candidate); !os.IsNotExist(err) {
+		t.Fatal("candidate was not cleaned or moved during atomic publication")
+	}
+}

@@ -231,11 +231,14 @@ func watermarkForPosition(text, position string, footer bool, project *Project) 
 
 	dx, dy := 0.0, 0.0
 	if footer {
-		dy = measureToPoints(project.Manifest.Page.Margins.Bottom, "22mm")
-		dy += measureToPoints(project.Manifest.Footers.BottomGap, "2mm")
+		dy = footerOffsetPoints(project)
 	} else {
 		dy = measureToPoints(project.Manifest.Page.Margins.Top, "22mm")
-		dy += measureToPoints(project.Manifest.Headers.TopGap, "2mm")
+		gap := measureToPoints(project.Manifest.Headers.TopGap, "2mm")
+		if gap < measureToPoints("2mm", "2mm") {
+			gap = measureToPoints("2mm", "2mm")
+		}
+		dy += gap
 	}
 	if strings.Contains(pos, "l") {
 		dx = measureToPoints(project.Manifest.Page.Margins.Left, "25mm")
@@ -251,6 +254,16 @@ func watermarkForPosition(text, position string, footer bool, project *Project) 
 		return nil
 	}
 	return wm
+}
+
+func footerOffsetPoints(project *Project) float64 {
+	dy := measureToPoints(project.Manifest.Page.Margins.Bottom, "22mm")
+	gap := measureToPoints(project.Manifest.Footers.BottomGap, "2mm")
+	minimumGap := measureToPoints("2mm", "2mm")
+	if gap < minimumGap {
+		gap = minimumGap
+	}
+	return dy + gap
 }
 
 func measureToPoints(value, fallback string) float64 {
@@ -378,6 +391,40 @@ func pageIsChapterStart(project *Project, physicalPage int, chapterPages map[str
 
 func hexMarkerKey(value string) string {
 	return hex.EncodeToString([]byte(value))
+}
+
+func applySimplePageNumberOverlay(project *Project, inputPath, outputPath string) error {
+	pageCount, err := api.PageCountFile(inputPath)
+	if err != nil {
+		return fmt.Errorf("count PDF pages for fast page-number overlay: %w", err)
+	}
+	startAt := project.Manifest.Pagination.StartAt
+	if startAt < 1 {
+		startAt = 1
+	}
+	position := project.Manifest.Pagination.Position
+	if position == "" {
+		position = "bottom-center"
+	}
+	stamps := make(map[int][]*model.Watermark, pageCount)
+	for physicalPage := 1; physicalPage <= pageCount; physicalPage++ {
+		pagePosition := position
+		if physicalPage%2 == 0 && project.Manifest.Pagination.EvenPosition != "" {
+			pagePosition = project.Manifest.Pagination.EvenPosition
+		} else if physicalPage%2 == 1 && project.Manifest.Pagination.OddPosition != "" {
+			pagePosition = project.Manifest.Pagination.OddPosition
+		}
+		if wm := watermarkForPosition(strconv.Itoa(startAt+physicalPage-1), pagePosition, strings.HasPrefix(pagePosition, "bottom-"), project); wm != nil {
+			stamps[physicalPage] = []*model.Watermark{wm}
+		}
+	}
+	if len(stamps) == 0 {
+		return copyPDFFile(inputPath, outputPath)
+	}
+	if err := api.AddWatermarksSliceMapFile(inputPath, outputPath, stamps, nil); err != nil {
+		return fmt.Errorf("apply fast page-number overlay: %w", err)
+	}
+	return nil
 }
 
 func copyPDFFile(inputPath, outputPath string) error {

@@ -42,7 +42,7 @@ Recommended workflow:
   cmdr book build ./my-book`,
 		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
-	cmd.AddCommand(newCreateCmd(), newInitCmd(), newCheckCmd(), newPreviewCmd(), newBuildCmd(), newInfoCmd())
+	cmd.AddCommand(newCreateCmd(), newInitCmd(), newCheckCmd(), newPreviewCmd(), NewBuildCmd(), newInfoCmd())
 	return cmd
 }
 
@@ -163,8 +163,8 @@ func newPreviewCmd() *cobra.Command {
 	return cmd
 }
 
-func newBuildCmd() *cobra.Command {
-	var output, browser, theme string
+func NewBuildCmd() *cobra.Command {
+	var output, browser, theme, modeValue string
 	var force bool
 	cmd := &cobra.Command{
 		Use:   "build <project-directory>",
@@ -173,6 +173,10 @@ func newBuildCmd() *cobra.Command {
 		Example: `  cmdr book build ./c-embedded
   cmdr book build ./c-embedded --browser "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --force`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			mode, err := bookengine.ParseBuildMode(modeValue)
+			if err != nil {
+				return err
+			}
 			project, err := bookengine.LoadProject(args[0])
 			if err != nil {
 				return err
@@ -206,7 +210,7 @@ func newBuildCmd() *cobra.Command {
 				return fmt.Errorf("close temporary HTML document: %w", err)
 			}
 			defer func() { _ = os.Remove(tempPath) }()
-			if err := bookengine.BuildPDFContext(cmd.Context(), project, tempPath, outputPath, browser, force); err != nil {
+			if err := bookengine.BuildPDFModeContext(cmd.Context(), project, tempPath, outputPath, browser, force, mode); err != nil {
 				return err
 			}
 			cmd.Printf("Book PDF generated: %s\nChapters: %d\nMarkdown files: %d\n", outputPath, result.Chapters, result.MarkdownFiles)
@@ -224,6 +228,7 @@ func newBuildCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&force, "force", false, "replace an existing PDF")
 	cmd.Flags().StringVar(&browser, "browser", "", "override the browser from global config or CHROME_BIN")
 	cmd.Flags().StringVar(&theme, "theme", "", "theme name or CSS file path, relative to the project")
+	cmd.Flags().StringVar(&modeValue, "mode", "full", "build mode: full or fast")
 	return cmd
 }
 

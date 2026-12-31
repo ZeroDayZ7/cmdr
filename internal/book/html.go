@@ -257,6 +257,101 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 	return []byte(out.String()), result, nil
 }
 
+func RenderMarkdownHTML(markdownPath string) ([]byte, error) {
+	absPath, err := filepath.Abs(markdownPath)
+	if err != nil {
+		return nil, fmt.Errorf("resolve Markdown path: %w", err)
+	}
+	info, err := os.Stat(absPath)
+	if err != nil {
+		return nil, fmt.Errorf("access Markdown file: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("markdown path is not a regular file: %s", absPath)
+	}
+	if !strings.EqualFold(filepath.Ext(absPath), ".md") {
+		return nil, fmt.Errorf("markdown input must end with .md: %s", absPath)
+	}
+	source, err := os.ReadFile(absPath)
+	if err != nil {
+		return nil, fmt.Errorf("read Markdown file: %w", err)
+	}
+	var highlightCSS bytes.Buffer
+	markdown := goldmark.New(
+		goldmark.WithExtensions(extension.GFM, extension.Footnote, highlighting.NewHighlighting(
+			highlighting.WithStyle("github"),
+			highlighting.WithGuessLanguage(false),
+			highlighting.WithFormatOptions(chromahtml.WithClasses(true)),
+			highlighting.WithCSSWriter(&highlightCSS),
+		)),
+		goldmark.WithParserOptions(parser.WithAttribute()),
+	)
+	document := markdown.Parser().Parse(text.NewReader(source))
+	if err := ast.Walk(document, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		image, ok := node.(*ast.Image)
+		if !ok {
+			return ast.WalkContinue, nil
+		}
+		resolved, resolveErr := embedStandaloneImage(absPath, string(image.Destination))
+		if resolveErr != nil {
+			return ast.WalkStop, resolveErr
+		}
+		image.Destination = []byte(resolved)
+		return ast.WalkContinue, nil
+	}); err != nil {
+		return nil, fmt.Errorf("process standalone Markdown: %w", err)
+	}
+	var body bytes.Buffer
+	if err := markdown.Renderer().Render(&body, source, document); err != nil {
+		return nil, fmt.Errorf("render standalone Markdown: %w", err)
+	}
+	title := strings.TrimSuffix(filepath.Base(absPath), filepath.Ext(absPath))
+	css := highlightCSS.String() + "\n" + baseProfileCSSTemplate + "\n" + technicalProfileCSSTemplate + "\n" + "@page { size: A4 portrait; margin: 20mm; }\n@media print { html, body { background: #fff; } body { max-width: none; margin: 0; padding: 0; } }\n"
+	if err := validateEmbeddedCSS([]byte(css)); err != nil {
+		return nil, fmt.Errorf("standalone HTML CSS: %w", err)
+	}
+	var out strings.Builder
+	fmt.Fprintf(&out, "<!doctype html><html lang=\"pl-PL\"><head><meta charset=\"utf-8\"><title>%s</title><style>%s</style></head><body><main>", html.EscapeString(title), css)
+	out.Write(body.Bytes())
+	out.WriteString("</main></body></html>")
+	return []byte(out.String()), nil
+}
+
+func embedStandaloneImage(markdownPath, destination string) (string, error) {
+	parsed, err := url.Parse(destination)
+	if err != nil {
+		return "", fmt.Errorf("invalid image reference %q: %w", destination, err)
+	}
+	if parsed.Scheme != "" || strings.HasPrefix(destination, "//") {
+		return "", fmt.Errorf("external image references are not allowed: %s", destination)
+	}
+	name, err := url.PathUnescape(parsed.Path)
+	if err != nil {
+		return "", fmt.Errorf("invalid image path %q: %w", destination, err)
+	}
+	path := filepath.Clean(filepath.Join(filepath.Dir(markdownPath), filepath.FromSlash(strings.ReplaceAll(name, `\\`, "/"))))
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("read image %q: %w", destination, err)
+	}
+	ext := strings.ToLower(filepath.Ext(path))
+	switch ext {
+	case ".png":
+		return "data:image/png;base64," + base64.StdEncoding.EncodeToString(data), nil
+	case ".jpg", ".jpeg":
+		return "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(data), nil
+	case ".svg":
+		return "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(data), nil
+	case ".webp":
+		return "data:image/webp;base64," + base64.StdEncoding.EncodeToString(data), nil
+	default:
+		return "", fmt.Errorf("unsupported image format %q", ext)
+	}
+}
+
 func resolveImage(root, markdownPath, destination string) (string, error) {
 	parsed, err := url.Parse(destination)
 	if err != nil {

@@ -173,6 +173,45 @@ The legacy manifest format used a flat `format` section for page size and margin
 
 Legacy projects using the `format` section continue to work. If `page` is also present, `page` takes precedence; otherwise `format` is normalized into the new page model.
 
+## Build modes and page numbers
+
+Build a book in FULL mode (default) with accurate TOC and visible page numbering:
+
+```sh
+cmdr book build . --mode full
+# shorthand alias
+cmdr build . --mode full
+```
+
+Use FAST mode for a one-pass Chromium print without PDF text analysis, TOC page-number discovery, or stability passes:
+
+```sh
+cmdr book build . --mode fast
+cmdr build . --mode fast
+```
+
+FAST remains suitable for regular printing and preserves styles, margins, fonts, images, page breaks, and Polish characters. It may use a simple PDF-page overlay for visible page numbers; FULL is required for hidden heading markers, TOC page-number accuracy, and special-page numbering rules.
+
+Disable all visible page numbering and prevent the pagination pipeline from running:
+
+```yaml
+pdf:
+  pageNumbers: false
+```
+
+The compatibility aliases `pagination.enabled: false` and `pagination.pageNumbers: false` are also accepted. Omitting the setting preserves the existing behavior (page numbers enabled).
+
+## Single Markdown file
+
+Generate a standalone PDF without a manifest or TOC:
+
+```sh
+cmdr pdf rozdzial.md
+cmdr pdf docs/rozdzial-01.md -o rozdzial-01.pdf
+```
+
+The default output is a `.pdf` next to the Markdown file. Standalone generation uses FAST behavior and does not run TOC or heading-page analysis. Local PNG, JPEG, SVG, and WebP images are embedded.
+
 ## Table of contents pagination
 
 Accurate table of contents (TOC) pagination requires an additional PDF pass to map heading locations. CMDR performs a discovery PDF pass, maps hidden heading markers to actual PDF pages, rewrites the TOC, and performs a final stability pass. `pdftotext` is used when available to decode Chromium text reliably. Without `pdftotext`, CMDR does not publish an unverified TOC and reports the missing dependency.

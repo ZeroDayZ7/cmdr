@@ -27,6 +27,7 @@ type Manifest struct {
 	Typography TypographyConfig   `yaml:"typography,omitempty"`
 	Layout     LayoutConfig       `yaml:"layout,omitempty"`
 	Pagination PaginationConfig   `yaml:"pagination,omitempty"`
+	PDF        PDFConfig          `yaml:"pdf,omitempty"`
 	TOC        TOCConfig          `yaml:"toc,omitempty"`
 	Headers    HeaderFooterConfig `yaml:"headers,omitempty"`
 	Footers    HeaderFooterConfig `yaml:"footers,omitempty"`
@@ -84,6 +85,7 @@ type LayoutConfig struct {
 
 type PaginationConfig struct {
 	Enabled            *bool  `yaml:"enabled,omitempty"`
+	PageNumbers        *bool  `yaml:"pageNumbers,omitempty"`
 	StartAt            int    `yaml:"startAt,omitempty"`
 	HideOnTitle        *bool  `yaml:"hideOnTitle,omitempty"`
 	HideOnTOC          *bool  `yaml:"hideOnTOC,omitempty"`
@@ -93,6 +95,10 @@ type PaginationConfig struct {
 	Position           string `yaml:"position,omitempty"`
 	EvenPosition       string `yaml:"evenPosition,omitempty"`
 	OddPosition        string `yaml:"oddPosition,omitempty"`
+}
+
+type PDFConfig struct {
+	PageNumbers *bool `yaml:"pageNumbers,omitempty"`
 }
 
 type TOCConfig struct {

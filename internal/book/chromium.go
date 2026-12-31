@@ -17,7 +17,12 @@ import (
 	"github.com/zerodayz7/cmdr/internal/globalconfig"
 )
 
+type BuildMode string
+
 const (
+	BuildModeFull BuildMode = "full"
+	BuildModeFast BuildMode = "fast"
+
 	ChromiumInstallHelp = "install Google Chrome, Brave, Microsoft Edge, or Chromium and ensure it is on PATH, set `cmdr config set book.browser <path>`, or pass `--browser <path>`"
 	// This deadline covers three full-document Chromium prints and PDF post-processing.
 	chromiumBuildTimeout = 4 * time.Minute
@@ -191,6 +196,10 @@ func BuildPDF(project *Project, htmlPath, outputPath, browser string, force bool
 // BuildPDFContext is similar to BuildPDF but accepts a context.Context parameter.
 // This allows the caller to control the cancellation and timeout of the PDF generation process.
 func BuildPDFContext(ctx context.Context, project *Project, htmlPath, outputPath, browser string, force bool) error {
+	return BuildPDFModeContext(ctx, project, htmlPath, outputPath, browser, force, BuildModeFull)
+}
+
+func BuildPDFModeContext(ctx context.Context, project *Project, htmlPath, outputPath, browser string, force bool, mode BuildMode) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -199,8 +208,11 @@ func BuildPDFContext(ctx context.Context, project *Project, htmlPath, outputPath
 		ctx, cancel = context.WithTimeout(ctx, chromiumBuildTimeout)
 		defer cancel()
 	}
+	if mode != BuildModeFull && mode != BuildModeFast {
+		return fmt.Errorf("unsupported build mode %q", mode)
+	}
 	if strings.TrimSpace(browser) != "" {
-		return BuildPDFWithBrowserContext(ctx, project, htmlPath, outputPath, browser, "", force)
+		return BuildPDFWithBrowserModeContext(ctx, project, htmlPath, outputPath, browser, "", force, mode)
 	}
 	configured, err := configuredBrowser()
 	if err != nil && !errors.Is(err, globalconfig.ErrKeyNotFound) {
@@ -209,7 +221,7 @@ func BuildPDFContext(ctx context.Context, project *Project, htmlPath, outputPath
 	if errors.Is(err, globalconfig.ErrKeyNotFound) {
 		configured = ""
 	}
-	return BuildPDFWithBrowserContext(ctx, project, htmlPath, outputPath, browser, configured, force)
+	return BuildPDFWithBrowserModeContext(ctx, project, htmlPath, outputPath, browser, configured, force, mode)
 }
 
 func configuredBrowser() (string, error) {
@@ -228,6 +240,10 @@ func BuildPDFWithBrowser(project *Project, htmlPath, outputPath, explicitBrowser
 // BuildPDFWithBrowserContext is similar to BuildPDFWithBrowser but accepts a context.Context parameter.
 // This allows the caller to control the cancellation and timeout of the PDF generation process.
 func BuildPDFWithBrowserContext(ctx context.Context, project *Project, htmlPath, outputPath, explicitBrowser, configuredBrowser string, force bool) error {
+	return BuildPDFWithBrowserModeContext(ctx, project, htmlPath, outputPath, explicitBrowser, configuredBrowser, force, BuildModeFull)
+}
+
+func BuildPDFWithBrowserModeContext(ctx context.Context, project *Project, htmlPath, outputPath, explicitBrowser, configuredBrowser string, force bool, mode BuildMode) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -327,9 +343,46 @@ func BuildPDFWithBrowserContext(ctx context.Context, project *Project, htmlPath,
 	if err := validatePDF(candidatePath); err != nil {
 		return fmt.Errorf("chromium produced an invalid PDF on pass 1: %w", err)
 	}
+	if mode == BuildModeFast {
+		if project != nil && boolValue(project.Manifest.Pagination.Enabled, true) {
+			overlaid, err := os.CreateTemp(filepath.Dir(outputPath), ".cmdr-fast-overlay-*.pdf")
+			if err != nil {
+				return fmt.Errorf("create fast page-number overlay PDF: %w", err)
+			}
+			overlaidPath := overlaid.Name()
+			if err := overlaid.Close(); err != nil {
+				_ = os.Remove(overlaidPath)
+				return fmt.Errorf("close fast page-number overlay PDF: %w", err)
+			}
+			if err := os.Remove(overlaidPath); err != nil {
+				return fmt.Errorf("prepare fast page-number overlay path: %w", err)
+			}
+			defer func() { _ = os.Remove(overlaidPath) }()
+			if err := applySimplePageNumberOverlay(project, candidatePath, overlaidPath); err != nil {
+				return fmt.Errorf("apply fast page numbers: %w", err)
+			}
+			if err := validatePDF(overlaidPath); err != nil {
+				return fmt.Errorf("invalid fast page-number PDF: %w", err)
+			}
+			if err := replaceFile(overlaidPath, outputPath); err != nil {
+				return fmt.Errorf("atomically install fast PDF: %w", err)
+			}
+			return nil
+		}
+		if err := replaceFile(candidatePath, outputPath); err != nil {
+			return fmt.Errorf("atomically install PDF: %w", err)
+		}
+		return nil
+	}
 	firstPageCount, err := countPDFPages(candidatePath)
 	if err != nil {
 		return fmt.Errorf("count PDF pages on pass 1: %w", err)
+	}
+	if project != nil && !boolValue(project.Manifest.Pagination.Enabled, true) {
+		if err := replaceFile(candidatePath, outputPath); err != nil {
+			return fmt.Errorf("atomically install PDF without page numbers: %w", err)
+		}
+		return nil
 	}
 	if project != nil && boolValue(project.Manifest.TOC.Enabled, true) && boolValue(project.Manifest.TOC.PageNumbers, true) {
 		if err := rewriteTOCPageNumbers(project, htmlPath, candidatePath); err != nil {
@@ -489,4 +542,39 @@ func runChromium(ctx context.Context, executable string, args []string) error {
 		return fmt.Errorf("chromium PDF generation failed: %w", err)
 	}
 	return nil
+}
+
+type BuildPlan struct {
+	ChromiumPasses int
+	TextAnalysis   bool
+	TOCPageNumbers bool
+}
+
+func PlanBuild(project *Project, mode BuildMode) BuildPlan {
+	if mode == BuildModeFast {
+		return BuildPlan{ChromiumPasses: 1, TextAnalysis: false, TOCPageNumbers: false}
+	}
+	if project == nil {
+		return BuildPlan{ChromiumPasses: 1, TextAnalysis: false, TOCPageNumbers: false}
+	}
+	pageNumbersEnabled := boolValue(project.Manifest.Pagination.Enabled, true)
+	if !pageNumbersEnabled {
+		return BuildPlan{ChromiumPasses: 1, TextAnalysis: false, TOCPageNumbers: false}
+	}
+	return BuildPlan{
+		ChromiumPasses: 3,
+		TextAnalysis:   true,
+		TOCPageNumbers: boolValue(project.Manifest.TOC.PageNumbers, true),
+	}
+}
+
+func ParseBuildMode(value string) (BuildMode, error) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "", "full":
+		return BuildModeFull, nil
+	case "fast":
+		return BuildModeFast, nil
+	default:
+		return "", fmt.Errorf("unsupported build mode %q (supported: full, fast)", value)
+	}
 }

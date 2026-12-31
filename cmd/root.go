@@ -62,6 +62,8 @@ func init() {
 		NewDoctorCmd(),
 		NewUpdateCmd(),
 		NewUpdateHelperCmd(),
+		NewPDFCmd(),
+		bookcmd.NewBuildCmd(),
 		bookcmd.NewBookCmd(),
 		assets.NewAssetsCmd(),
 		bootstrap.NewBootstrapCmd(),

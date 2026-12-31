@@ -1,0 +1,79 @@
+package cmd
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/spf13/cobra"
+	bookengine "github.com/zerodayz7/cmdr/internal/book"
+)
+
+func NewPDFCmd() *cobra.Command {
+	var output, browser, modeValue string
+	var force bool
+	cmd := &cobra.Command{
+		Use:   "pdf <markdown-file>",
+		Short: "Generate a PDF from a single Markdown file",
+		Args:  cobra.ExactArgs(1),
+		Example: `  cmdr pdf rozdzial.md
+  cmdr pdf docs/rozdzial-01.md -o rozdzial-01.pdf`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			mode, err := bookengine.ParseBuildMode(modeValue)
+			if err != nil {
+				return err
+			}
+			input, err := filepath.Abs(args[0])
+			if err != nil {
+				return fmt.Errorf("resolve Markdown path: %w", err)
+			}
+			if !strings.EqualFold(filepath.Ext(input), ".md") {
+				return fmt.Errorf("markdown input must end with .md: %s", input)
+			}
+			htmlData, err := bookengine.RenderMarkdownHTML(input)
+			if err != nil {
+				return err
+			}
+			outputPath := output
+			if outputPath == "" {
+				outputPath = filepath.Join(filepath.Dir(input), strings.TrimSuffix(filepath.Base(input), filepath.Ext(input))+".pdf")
+			} else if !filepath.IsAbs(outputPath) {
+				cwd, cwdErr := os.Getwd()
+				if cwdErr != nil {
+					return fmt.Errorf("resolve current directory: %w", cwdErr)
+				}
+				outputPath = filepath.Join(cwd, outputPath)
+			}
+			outputPath = filepath.Clean(outputPath)
+			if !strings.EqualFold(filepath.Ext(outputPath), ".pdf") {
+				return fmt.Errorf("PDF output path must end with .pdf: %s", outputPath)
+			}
+			temp, err := os.CreateTemp(filepath.Dir(input), ".cmdr-markdown-*.html")
+			if err != nil {
+				return fmt.Errorf("create temporary standalone HTML: %w", err)
+			}
+			tempPath := temp.Name()
+			if _, err := temp.Write(htmlData); err != nil {
+				_ = temp.Close()
+				_ = os.Remove(tempPath)
+				return fmt.Errorf("write temporary standalone HTML: %w", err)
+			}
+			if err := temp.Close(); err != nil {
+				_ = os.Remove(tempPath)
+				return fmt.Errorf("close temporary standalone HTML: %w", err)
+			}
+			defer func() { _ = os.Remove(tempPath) }()
+			if err := bookengine.BuildPDFModeContext(cmd.Context(), nil, tempPath, outputPath, browser, force, mode); err != nil {
+				return err
+			}
+			cmd.Printf("PDF generated: %s\n", outputPath)
+			return nil
+		},
+	}
+	cmd.Flags().StringVarP(&output, "output", "o", "", "output PDF path")
+	cmd.Flags().StringVar(&browser, "browser", "", "override the browser from global config or CHROME_BIN")
+	cmd.Flags().StringVar(&modeValue, "mode", "fast", "build mode: fast or full (standalone Markdown always uses one print pass)")
+	cmd.Flags().BoolVar(&force, "force", false, "replace an existing PDF")
+	return cmd
+}

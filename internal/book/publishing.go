@@ -91,8 +91,19 @@ func normalizePublicationConfig(manifest *Manifest) error {
 	if manifest.Layout.Orphans < 0 || manifest.Layout.Orphans > 10 {
 		return fmt.Errorf("layout.orphans must be between 0 and 10")
 	}
+	// pdf.pageNumbers is the public PDF-wide setting. pagination.pageNumbers
+	// and pagination.enabled remain accepted compatibility aliases.
+	if manifest.PDF.PageNumbers != nil {
+		manifest.Pagination.Enabled = manifest.PDF.PageNumbers
+		manifest.Pagination.PageNumbers = manifest.PDF.PageNumbers
+	} else if manifest.Pagination.PageNumbers != nil {
+		manifest.Pagination.Enabled = manifest.Pagination.PageNumbers
+	}
 	if err := normalizePaginationConfig(&manifest.Pagination, &manifest.TOC, &manifest.Headers, &manifest.Footers); err != nil {
 		return err
+	}
+	if !boolValue(manifest.Pagination.Enabled, true) {
+		manifest.TOC.PageNumbers = boolPtr(false)
 	}
 
 	manifest.Format = PageFormat{
@@ -506,9 +517,6 @@ func generatePaginationCSS(project *Project) (string, error) {
 	}
 
 	pagination := project.Manifest.Pagination
-	if !boolValue(pagination.Enabled, true) {
-		return rules.String(), nil
-	}
 
 	clearTitle := boolValue(pagination.HideOnTitle, true)
 	clearTOC := boolValue(pagination.HideOnTOC, false)
