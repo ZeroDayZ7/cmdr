@@ -20,6 +20,7 @@ var titleMarkerPattern = regexp.MustCompile(`CMDRPAGE:title`)
 type SpecialPages struct {
 	Title   map[int]bool
 	TOC     map[int]bool
+	Part    map[int]bool
 	Chapter map[int]bool
 	Blank   map[int]bool
 }
@@ -30,6 +31,7 @@ const (
 	SpecialPageNormal       SpecialPageKind = "normal"
 	SpecialPageTitle        SpecialPageKind = "title"
 	SpecialPageTOC          SpecialPageKind = "toc"
+	SpecialPagePartStart    SpecialPageKind = "partStart"
 	SpecialPageChapterStart SpecialPageKind = "chapterStart"
 	SpecialPageBlank        SpecialPageKind = "blank"
 )
@@ -85,6 +87,9 @@ func classifySpecialPage(project *Project, physicalPage int, pages SpecialPages)
 	if pages.Blank[physicalPage] {
 		return SpecialPageBlank
 	}
+	if pages.Part[physicalPage] {
+		return SpecialPagePartStart
+	}
 	if pages.Chapter[physicalPage] {
 		return SpecialPageChapterStart
 	}
@@ -104,6 +109,8 @@ func pageKindHidden(project *Project, kind SpecialPageKind) bool {
 		return boolValue(pagination.HideOnTOC, false)
 	case SpecialPageChapterStart:
 		return boolValue(pagination.HideOnChapterStart, false)
+	case SpecialPagePartStart:
+		return boolValue(pagination.HideOnPartStart, false)
 	case SpecialPageBlank:
 		return boolValue(pagination.HideOnBlank, true)
 	default:
@@ -166,6 +173,8 @@ func specialPageContent(config HeaderFooterConfig, kind SpecialPageKind) (Margin
 		return config.TOC, config.TOC != (MarginContentConfig{})
 	case SpecialPageChapterStart:
 		return config.ChapterStart, config.ChapterStart != (MarginContentConfig{})
+	case SpecialPagePartStart:
+		return config.PartStart, config.PartStart != (MarginContentConfig{})
 	case SpecialPageBlank:
 		return config.Blank, config.Blank != (MarginContentConfig{})
 	default:
@@ -311,7 +320,7 @@ func detectSpecialPageMap(project *Project, pdfPath string) (SpecialPages, error
 	}
 
 	pageMap := SpecialPages{
-		Title: make(map[int]bool), TOC: tocPages, Chapter: make(map[int]bool), Blank: blankPages,
+		Title: make(map[int]bool), TOC: tocPages, Part: make(map[int]bool), Chapter: make(map[int]bool), Blank: blankPages,
 	}
 	pdftotext, err := exec.LookPath("pdftotext")
 	if err == nil {
@@ -341,6 +350,12 @@ func detectSpecialPageMap(project *Project, pdfPath string) (SpecialPages, error
 	for _, physicalPage := range chapterPages {
 		if pageIsChapterStart(project, physicalPage, chapterPages) {
 			pageMap.Chapter[physicalPage] = true
+		}
+	}
+	for _, partID := range project.PartIDs {
+		markerKey := hexMarkerKey(partID)
+		if physicalPage := chapterPages[markerKey]; physicalPage > 0 {
+			pageMap.Part[physicalPage] = true
 		}
 	}
 	return pageMap, nil

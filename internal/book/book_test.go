@@ -986,3 +986,119 @@ source:
 		}
 	}
 }
+
+func TestDedicatedPartStartPageRendering(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "01.md"), "# Wprowadzenie\n")
+	writeFile(t, filepath.Join(root, ManifestName), `title: Example
+source:
+  parts:
+    - type: part
+      title: Podstawy
+      number: "Część I"
+      startPage: true
+      chapters:
+        - type: chapter
+          title: Rozdział pierwszy
+          files:
+            - 01.md
+`)
+	project, err := LoadProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	htmlData, _, err := RenderHTML(project, RenderOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(htmlData)
+	for _, expected := range []string{
+		`class="part-start part-start-`, `class="part-number">Część I`,
+		`class="part-start-title"`, `CMDRHEADING:`, `toc-kind-part`,
+	} {
+		if !strings.Contains(content, expected) {
+			t.Errorf("part-start HTML missing %q", expected)
+		}
+	}
+	if len(project.PartIDs) != 1 {
+		t.Fatalf("part marker IDs = %d, want 1", len(project.PartIDs))
+	}
+}
+
+func TestPartWithoutStartPageKeepsLegacyInlinePresentation(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "01.md"), "# One\n")
+	writeFile(t, filepath.Join(root, ManifestName), `title: Example
+source:
+  parts:
+    - type: part
+      title: Podstawy
+      chapters:
+        - type: chapter
+          title: Rozdział
+          files:
+            - 01.md
+`)
+	project, err := LoadProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	htmlData, _, err := RenderHTML(project, RenderOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(htmlData)
+	if !strings.Contains(content, `class="part-title"`) {
+		t.Fatalf("part without startPage did not use inline title")
+	}
+	if strings.Contains(content, `class="part-start part-start-`) {
+		t.Fatalf("part without startPage unexpectedly created a start page")
+	}
+}
+
+func TestMultiplePartStartPagesAndSpecialPageClassification(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "01.md"), "# One\n")
+	writeFile(t, filepath.Join(root, "02.md"), "# Two\n")
+	writeFile(t, filepath.Join(root, ManifestName), `title: Example
+source:
+  parts:
+    - type: part
+      title: Pierwsza
+      number: "1"
+      startPage: true
+      chapters:
+        - type: chapter
+          title: Jeden
+          files:
+            - 01.md
+    - type: part
+      title: Druga
+      number: "2"
+      startPage: true
+      chapters:
+        - type: chapter
+          title: Dwa
+          files:
+            - 02.md
+`)
+	project, err := LoadProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	htmlData, _, err := RenderHTML(project, RenderOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(htmlData)
+	if strings.Count(content, `class="part-start part-start-`) != 2 {
+		t.Fatalf("expected two dedicated part-start sections")
+	}
+	if len(project.PartIDs) != 2 {
+		t.Fatalf("part marker IDs = %d, want 2", len(project.PartIDs))
+	}
+	pages := SpecialPages{Title: map[int]bool{1: true}, TOC: map[int]bool{2: true}, Part: map[int]bool{3: true}, Chapter: map[int]bool{4: true}, Blank: map[int]bool{5: true}}
+	if got := classifySpecialPage(project, 3, pages); got != SpecialPagePartStart {
+		t.Fatalf("part page classification = %q, want partStart", got)
+	}
+}

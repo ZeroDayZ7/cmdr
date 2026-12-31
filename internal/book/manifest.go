@@ -88,6 +88,7 @@ type PaginationConfig struct {
 	HideOnTitle        *bool  `yaml:"hideOnTitle,omitempty"`
 	HideOnTOC          *bool  `yaml:"hideOnTOC,omitempty"`
 	HideOnChapterStart *bool  `yaml:"hideOnChapterStart,omitempty"`
+	HideOnPartStart    *bool  `yaml:"hideOnPartStart,omitempty"`
 	HideOnBlank        *bool  `yaml:"hideOnBlank,omitempty"`
 	Position           string `yaml:"position,omitempty"`
 	EvenPosition       string `yaml:"evenPosition,omitempty"`
@@ -110,6 +111,7 @@ type HeaderFooterConfig struct {
 	Title        MarginContentConfig `yaml:"title,omitempty"`
 	TOC          MarginContentConfig `yaml:"toc,omitempty"`
 	ChapterStart MarginContentConfig `yaml:"chapterStart,omitempty"`
+	PartStart    MarginContentConfig `yaml:"partStart,omitempty"`
 	Blank        MarginContentConfig `yaml:"blank,omitempty"`
 }
 
@@ -150,6 +152,8 @@ type SourceNode struct {
 	Type      string       `yaml:"type,omitempty"`
 	Kind      string       `yaml:"kind,omitempty"`
 	Title     string       `yaml:"title,omitempty"`
+	Number    string       `yaml:"number,omitempty"`
+	StartPage *bool        `yaml:"startPage,omitempty"`
 	Directory string       `yaml:"directory,omitempty"`
 	Files     []string     `yaml:"files,omitempty"`
 	File      string       `yaml:"file,omitempty"`
@@ -204,6 +208,7 @@ type Project struct {
 	Manifest   Manifest
 	Files      []MarkdownFile
 	ChapterIDs map[int]string
+	PartIDs    []string
 }
 
 type MarkdownFile struct {
@@ -315,7 +320,7 @@ func validateManifest(manifest *Manifest) error {
 			} else if len(manifest.Source.Tree) > 0 {
 				base = fmt.Sprintf("source.tree[%d]", i)
 			}
-			if err := validateSourceNode(node, base, true); err != nil {
+			if err := validateSourceNode(node, base); err != nil {
 				return err
 			}
 		}
@@ -466,7 +471,7 @@ func nodeType(node SourceNode) string {
 	return ""
 }
 
-func validateSourceNode(node SourceNode, location string, recursiveRoot bool) error {
+func validateSourceNode(node SourceNode, location string) error {
 	kind := nodeType(node)
 	if kind != "part" && kind != "chapter" && kind != "file" && kind != "markdown" {
 		if kind == "" {
@@ -501,12 +506,12 @@ func validateSourceNode(node SourceNode, location string, recursiveRoot bool) er
 		if node.Directory != "" || len(node.Files) > 0 || node.File != "" || node.Path != "" {
 			return fmt.Errorf("%s is a part and cannot define directory or Markdown files", location)
 		}
-		children, childBase := sourceNodeChildren(node, location)
+		children, childBase := sourceNodeChildren(node)
 		if len(children) == 0 {
 			return fmt.Errorf("%s must contain at least one child", location)
 		}
 		for i, child := range children {
-			if err := validateSourceNode(child, fmt.Sprintf("%s.%s[%d]", location, childBase, i), false); err != nil {
+			if err := validateSourceNode(child, fmt.Sprintf("%s.%s[%d]", location, childBase, i)); err != nil {
 				return err
 			}
 		}
@@ -550,11 +555,8 @@ func validateSourceNode(node SourceNode, location string, recursiveRoot bool) er
 		if sortName == "explicit" && len(node.Order) == 0 {
 			return fmt.Errorf("%s.sort=explicit requires a non-empty order list", location)
 		}
-		if sortName == "" && recursiveRoot {
+		if sortName == "" {
 			return fmt.Errorf("%s.directory requires explicit sort (natural, lexical, or explicit)", location)
-		}
-		if sortName == "" && len(node.Order) > 0 {
-			return fmt.Errorf("%s.order requires sort=explicit", location)
 		}
 	}
 	if len(node.Order) > 0 && node.Directory == "" {
@@ -565,14 +567,14 @@ func validateSourceNode(node SourceNode, location string, recursiveRoot bool) er
 			return fmt.Errorf("%s.files[%d] must not be empty", location, i)
 		}
 	}
-	children, childBase := sourceNodeChildren(node, location)
+	children, childBase := sourceNodeChildren(node)
 	if len(children) > 0 {
 		return fmt.Errorf("%s is a chapter and cannot contain %s", location, childBase)
 	}
 	return nil
 }
 
-func sourceNodeChildren(node SourceNode, location string) ([]SourceNode, string) {
+func sourceNodeChildren(node SourceNode) ([]SourceNode, string) {
 	switch {
 	case len(node.Children) > 0:
 		return node.Children, "children"
@@ -653,7 +655,7 @@ func flattenSourceNode(root string, node SourceNode, location string, files *[]M
 		return resolveExplicitFiles(root, []string{name}, chapterTitle, chapterIndex, location, files, seen)
 	}
 	if kind == "part" {
-		children, childBase := sourceNodeChildren(node, location)
+		children, childBase := sourceNodeChildren(node)
 		for i, child := range children {
 			childLocation := fmt.Sprintf("%s.%s[%d]", location, childBase, i)
 			if err := flattenSourceNode(root, child, childLocation, files, chapters, seen); err != nil {
@@ -681,7 +683,7 @@ func flattenSourceNode(root string, node SourceNode, location string, files *[]M
 			if err != nil {
 				return fmt.Errorf("%s: %w", location, err)
 			}
-			if err := appendMarkdownFile(root, path, name, chapterTitle, chapterIndex, location, files, seen); err != nil {
+			if err := appendMarkdownFile(path, name, chapterTitle, chapterIndex, location, files, seen); err != nil {
 				return err
 			}
 		}
@@ -709,7 +711,7 @@ func resolveMarkdownFiles(root string, chapters []Chapter) ([]MarkdownFile, erro
 			if err != nil {
 				return nil, fmt.Errorf("%s.directory: %w", location, err)
 			}
-			if err := appendMarkdownFile(root, path, name, chapter.Title, chapterIndex, location, &files, seen); err != nil {
+			if err := appendMarkdownFile(path, name, chapter.Title, chapterIndex, location, &files, seen); err != nil {
 				return nil, err
 			}
 		}
@@ -726,7 +728,7 @@ func resolveExplicitFiles(root string, names []string, chapterTitle string, chap
 		if err != nil {
 			return fmt.Errorf("%s.files[%d] %q: %w", location, i, name, err)
 		}
-		if err := appendMarkdownFile(root, path, name, chapterTitle, chapterIndex, fmt.Sprintf("%s.files[%d]", location, i), files, seen); err != nil {
+		if err := appendMarkdownFile(path, name, chapterTitle, chapterIndex, fmt.Sprintf("%s.files[%d]", location, i), files, seen); err != nil {
 			return err
 		}
 	}
@@ -833,7 +835,7 @@ func resolveDirectoryFiles(root, directory, sortName string, order []string, loc
 	return resolved, nil
 }
 
-func appendMarkdownFile(root string, path, manifestName, chapterTitle string, chapterIndex int, location string, files *[]MarkdownFile, seen map[string]string) error {
+func appendMarkdownFile(path, manifestName, chapterTitle string, chapterIndex int, location string, files *[]MarkdownFile, seen map[string]string) error {
 	info, err := os.Stat(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {

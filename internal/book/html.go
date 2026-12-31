@@ -36,6 +36,8 @@ type TOCNode struct {
 	ID           string
 	Level        int
 	ChapterIndex int
+	Number       string
+	StartPage    bool
 	Children     []*TOCNode
 }
 
@@ -126,6 +128,7 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 		renderedFiles = append(renderedFiles, renderedFile{MarkdownFile: file, Rendered: insertHeadingMarkers(rendered.Bytes(), fileHeadings), Headings: fileHeadings})
 	}
 
+	project.PartIDs = nil
 	tocNodes, partByChapter, chapterNodes := buildPublicationTOC(project, chapterHeadings, chapterIDs, usedIDs)
 	project.ChapterIDs = make(map[int]string, len(chapterIDs))
 	for chapterIndex, chapterID := range chapterIDs {
@@ -152,7 +155,19 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 					body.WriteString("</section>\n")
 				}
 				markerKey := hex.EncodeToString([]byte(partID))
-				fmt.Fprintf(&body, `<span class="cmdr-page-marker">CMDRHEADING:%s</span><h1 id="%s" class="part-title">%s</h1>`+"\n", markerKey, html.EscapeString(partID), html.EscapeString(partNode.Title))
+				if partNode.StartPage {
+					fmt.Fprintf(&body, `<section class="part-start part-start-%s" aria-label="%s">`+"\n", html.EscapeString(partID), html.EscapeString(partNode.Title))
+					body.WriteString(`<span class="cmdr-page-marker">CMDRHEADING:`)
+					body.WriteString(markerKey)
+					body.WriteString("</span>\n")
+					if partNode.Number != "" {
+						fmt.Fprintf(&body, `<p class="part-number">%s</p>`+"\n", html.EscapeString(partNode.Number))
+					}
+					fmt.Fprintf(&body, `<h1 id="%s" class="part-start-title">%s</h1>`+"\n", html.EscapeString(partID), html.EscapeString(partNode.Title))
+					body.WriteString("</section>\n")
+				} else {
+					fmt.Fprintf(&body, `<h1 id="%s" class="part-title">%s</h1>`+"\n", html.EscapeString(partID), html.EscapeString(partNode.Title))
+				}
 				fmt.Fprintf(&body, `<section class="part part-%s" aria-label="%s">`+"\n", html.EscapeString(partID), html.EscapeString(partNode.Title))
 				previousPartID = partID
 			}
@@ -165,11 +180,13 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 			}
 			if strings.EqualFold(chapter.Kind, "file") {
 				markerKey := hex.EncodeToString([]byte(chapterNode.ID))
-				fmt.Fprintf(&body, `<span class="cmdr-page-marker">CMDRHEADING:%s</span><h1 id="%s" class="file-title">%s</h1>`+"\n", markerKey, html.EscapeString(chapterNode.ID), html.EscapeString(chapterNode.Title))
+				fmt.Fprintf(&body, `<span class="cmdr-page-marker">CMDRHEADING:%s</span>`+"\n", markerKey)
+				fmt.Fprintf(&body, `<h1 id="%s" class="file-title">%s</h1>`+"\n", html.EscapeString(chapterNode.ID), html.EscapeString(chapterNode.Title))
 				fmt.Fprintf(&body, `<section class="file file-%s" aria-label="%s">`+"\n", html.EscapeString(chapterNode.ID), html.EscapeString(chapterNode.Title))
 			} else {
 				markerKey := hex.EncodeToString([]byte(chapterID))
-				fmt.Fprintf(&body, `<span class="cmdr-page-marker">CMDRHEADING:%s</span><h1 id="%s" class="chapter-title">%s</h1>`+"\n", markerKey, html.EscapeString(chapterID), html.EscapeString(chapter.Title))
+				fmt.Fprintf(&body, `<span class="cmdr-page-marker">CMDRHEADING:%s</span>`+"\n", markerKey)
+				fmt.Fprintf(&body, `<h1 id="%s" class="chapter-title">%s</h1>`+"\n", html.EscapeString(chapterID), html.EscapeString(chapter.Title))
 				fmt.Fprintf(&body, `<section class="chapter chapter-%s" aria-label="%s">`+"\n", html.EscapeString(chapterID), html.EscapeString(chapter.Title))
 			}
 			previousChapter = file.ChapterIndex
@@ -719,9 +736,10 @@ func appendPublicationNode(node SourceNode, roots *[]*TOCNode, chapterIndex *int
 	kind := nodeType(node)
 	if kind == "part" {
 		id := uniqueHeadingID(slug(node.Title), usedIDs)
-		part := &TOCNode{Kind: "part", Title: node.Title, ID: id}
+		part := &TOCNode{Kind: "part", Title: node.Title, ID: id, Number: strings.TrimSpace(node.Number), StartPage: boolValue(node.StartPage, false)}
 		*roots = append(*roots, part)
-		children, _ := sourceNodeChildren(node, "")
+		project.PartIDs = append(project.PartIDs, id)
+		children, _ := sourceNodeChildren(node)
 		for _, child := range children {
 			appendPublicationNode(child, &part.Children, chapterIndex, project, chapterHeadings, chapterIDs, usedIDs, depth, partByChapter, chapterNodes, part)
 		}
