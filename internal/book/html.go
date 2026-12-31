@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"html"
 	"mime"
@@ -64,7 +65,7 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 	)
 	var body strings.Builder
 	var toc []Heading
-	var previousChapter = -1
+	previousChapter := -1
 	usedIDs := make(map[string]int)
 
 	for _, file := range project.Files {
@@ -229,21 +230,67 @@ func resolveImage(root, markdownPath, destination string) (string, error) {
 }
 
 func loadStyles(project *Project, themeOverride string) (string, int, error) {
+	var result strings.Builder
+	basePath := filepath.Join(project.Root, "styles", "base.css")
+	baseLoaded := false
+	if data, err := os.ReadFile(basePath); err == nil {
+		if err := validateEmbeddedCSS(data); err != nil {
+			return "", 0, fmt.Errorf("stylesheet styles/base.css: %w", err)
+		}
+		fmt.Fprintf(&result, "\n/* styles/base.css */\n")
+		result.Write(data)
+		result.WriteByte('\n')
+		baseLoaded = true
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", 0, fmt.Errorf("read stylesheet styles/base.css: %w", err)
+	}
+	if !baseLoaded {
+		result.WriteString(baseProfileCSSTemplate)
+	}
+
 	styles := make([]string, 0, len(project.Manifest.Styles)+1)
 	theme := strings.TrimSpace(themeOverride)
 	if theme == "" {
 		theme = strings.TrimSpace(project.Manifest.Theme)
 	}
-	if theme != "" {
-		if filepath.Ext(theme) == "" {
-			theme = filepath.Join("styles", theme+".css")
+	if theme == "" {
+		theme = "technical"
+	}
+	profileLoaded := false
+	if filepath.Ext(theme) == "" && isPublicationProfile(theme) {
+		profileName := normalizePublicationProfile(theme)
+		profilePathName := strings.ToLower(strings.TrimSpace(theme))
+		profilePath := filepath.Join("styles", profilePathName+".css")
+		fullProfilePath := filepath.Join(project.Root, profilePath)
+		if _, err := os.Stat(fullProfilePath); err == nil {
+			styles = append(styles, profilePath)
+			profileLoaded = true
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return "", 0, fmt.Errorf("read publication profile %s: %w", theme, err)
+		} else {
+			fmt.Fprintf(&result, "\n/* built-in profile: %s */\n", profileName)
+			result.WriteString(publicationProfileCSS(profileName))
+			result.WriteByte('\n')
+			profileLoaded = true
 		}
+	} else if filepath.Ext(theme) != "" {
 		styles = append(styles, theme)
-	} else if len(project.Manifest.Styles) == 0 {
-		styles = append(styles, filepath.Join("styles", "book.css"))
+	} else {
+		profilePath := filepath.Join("styles", theme+".css")
+		if _, err := os.Stat(filepath.Join(project.Root, profilePath)); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return "", 0, fmt.Errorf("unknown publication profile or stylesheet %q", theme)
+			}
+			return "", 0, fmt.Errorf("check publication profile %q: %w", theme, err)
+		}
+		styles = append(styles, profilePath)
+		profileLoaded = true
+	}
+	if !profileLoaded {
+		profileCSS := publicationProfileCSS("technical")
+		result.WriteString(profileCSS)
 	}
 	styles = append(styles, project.Manifest.Styles...)
-	var result strings.Builder
 	for _, name := range styles {
 		path, err := projectPath(project.Root, name)
 		if err != nil {

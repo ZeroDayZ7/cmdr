@@ -48,8 +48,8 @@ func Create(options CreateOptions) (string, error) {
 	if template == "" {
 		template = "technical"
 	}
-	if template != "technical" && template != "minimal" {
-		return "", fmt.Errorf("unsupported book template %q (supported: technical, minimal)", template)
+	if template != "technical" && template != "academic" && template != "history" && template != "classic" && template != "modern" && template != "minimal" {
+		return "", fmt.Errorf("unsupported book profile %q (supported: technical, academic, history, classic, modern)", template)
 	}
 	options.Template = template
 	if err := os.MkdirAll(root, 0o755); err != nil {
@@ -67,10 +67,15 @@ func Create(options CreateOptions) (string, error) {
 		".gitignore": "# Generated artifacts\noutput/*.pdf\noutput/*.html\n",
 		"chapters/01-introduction/01-getting-started.md": introductionTemplate,
 		"chapters/02-main-content/01-first-topic.md":     topicTemplate,
-		"styles/technical.css":                           technicalCSSTemplate,
-		"styles/minimal.css":                             minimalCSSTemplate,
-		"styles/code.css":                                codeCSSTemplate,
-		ManifestName:                                     makeManifest(options, title, language),
+		"styles/base.css":      baseProfileCSSTemplate,
+		"styles/technical.css": technicalCSSTemplate,
+		"styles/academic.css":  academicProfileCSSTemplate,
+		"styles/history.css":   historyProfileCSSTemplate,
+		"styles/classic.css":   classicProfileCSSTemplate,
+		"styles/modern.css":    modernProfileCSSTemplate,
+		"styles/minimal.css":   minimalCSSTemplate,
+		"styles/code.css":      codeCSSTemplate,
+		ManifestName:           makeManifest(options, title, language),
 	}
 	for _, dir := range []string{"assets/images", "assets/diagrams", "assets/fonts", "output"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
@@ -139,7 +144,16 @@ output:
 		_ = os.Remove(manifestPath)
 		return "", fmt.Errorf("create styles directory: %w", err)
 	}
-	for name, content := range map[string]string{"technical.css": technicalCSSTemplate, "code.css": codeCSSTemplate} {
+	for name, content := range map[string]string{
+		"base.css":      baseProfileCSSTemplate,
+		"technical.css": technicalCSSTemplate,
+		"academic.css":  academicProfileCSSTemplate,
+		"history.css":   historyProfileCSSTemplate,
+		"classic.css":   classicProfileCSSTemplate,
+		"modern.css":    modernProfileCSSTemplate,
+		"minimal.css":   minimalCSSTemplate,
+		"code.css":      codeCSSTemplate,
+	} {
 		path := filepath.Join(styleDir, name)
 		if _, err := os.Stat(path); err == nil {
 			continue
@@ -207,7 +221,7 @@ This is a starter project for CMDR Book. Edit book.yaml to set book metadata and
 3. Run ` + "`cmdr book preview . --open`" + ` to review the complete HTML.
 4. Run ` + "`cmdr book build .`" + ` to create output/your-book.pdf (install Chrome/Chromium first).
 
-Change typography and print layout in styles/technical.css. Images and fonts can be kept under assets/.
+Change typography and print layout in styles/base.css or the selected profile stylesheet: technical, academic, history, classic, or modern. Images and fonts can be kept under assets/.
 `
 
 const introductionTemplate = `<!-- Replace this starter outline with your own material. -->

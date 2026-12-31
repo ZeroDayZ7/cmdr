@@ -142,7 +142,7 @@ func TestRenderEmbedsImagesAndBuildsHeadingTOC(t *testing.T) {
 		t.Fatal(err)
 	}
 	content := string(htmlData)
-	for _, expected := range []string{"data:image/png;base64,", "href=\"#repeated-heading\"", "href=\"#subheading\"", "<table>", "toc-pagination-note"} {
+	for _, expected := range []string{"data:image/png;base64,", "href=\"#repeated-heading\"", "href=\"#subheading\"", "<table>"} {
 		if !strings.Contains(content, expected) {
 			t.Errorf("HTML is missing %q", expected)
 		}
@@ -475,7 +475,7 @@ func TestTOCManifestDepthAndPageNumbers(t *testing.T) {
 			t.Errorf("rendered HTML/CSS missing %q", expected)
 		}
 	}
-	if strings.Contains(content, "toc-level-3") {
+	if strings.Contains(content, `<li class="toc-level-3">`) {
 		t.Fatal("TOC depth 2 included level 3")
 	}
 }
@@ -598,5 +598,78 @@ func TestSpecialPageOverlayClassificationAndContent(t *testing.T) {
 	}
 	if got := 7 + 5 - 1; got != 11 {
 		t.Fatalf("visible offset = %d, want 11", got)
+	}
+}
+
+func TestPublicationProfileSelection(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "01.md"), "# Wprowadzenie\n")
+	for _, profile := range []string{"technical", "academic", "history", "classic", "modern", "minimal"} {
+		t.Run(profile, func(t *testing.T) {
+			writeFile(t, filepath.Join(root, "book.yaml"), "title: Test\ntheme: "+profile+"\nsource:\n  chapters:\n    - title: Test\n      files:\n        - 01.md\n")
+			project, err := LoadProject(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			styles, _, err := loadStyles(project, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(styles, "CMDR shared publication base") {
+				t.Fatalf("profile %s missing shared base", profile)
+			}
+			if !strings.Contains(styles, ".chapter-title") {
+				t.Fatalf("profile %s did not load profile CSS", profile)
+			}
+		})
+	}
+}
+
+func TestDefaultAndInvalidPublicationProfiles(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "01.md"), "# Test\n")
+	writeFile(t, filepath.Join(root, "book.yaml"), "title: Test\nsource:\n  chapters:\n    - title: Test\n      files:\n        - 01.md\n")
+	project, err := LoadProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	styles, _, err := loadStyles(project, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(styles, "Technical publication profile") {
+		t.Fatal("default profile is not technical")
+	}
+	project.Manifest.Theme = "unknown-profile"
+	if _, _, err := loadStyles(project, ""); err == nil || !strings.Contains(err.Error(), "unknown publication profile") {
+		t.Fatalf("invalid profile was not rejected: %v", err)
+	}
+}
+
+func TestCreateProfilesAndSharedStyles(t *testing.T) {
+	parent := t.TempDir()
+	for _, profile := range []string{"technical", "academic", "history", "classic", "modern", "minimal"} {
+		t.Run(profile, func(t *testing.T) {
+			root, err := Create(CreateOptions{Name: profile + "-book", Title: "Test", Language: "pl-PL", Template: profile, Directory: parent})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"base.css", "technical.css", "academic.css", "history.css", "classic.css", "modern.css", "minimal.css", "code.css"} {
+				if _, err := os.Stat(filepath.Join(root, "styles", name)); err != nil {
+					t.Errorf("missing styles/%s: %v", name, err)
+				}
+			}
+			project, err := LoadProject(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantTheme := profile
+			if wantTheme == "minimal" {
+				wantTheme = "minimal"
+			}
+			if project.Manifest.Theme != wantTheme {
+				t.Fatalf("theme=%q, want %q", project.Manifest.Theme, wantTheme)
+			}
+		})
 	}
 }

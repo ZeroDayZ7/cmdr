@@ -11,7 +11,7 @@ cmdr book preview ./books/c-embedded --open
 cmdr book build ./books/c-embedded
 ```
 
-The starter project contains a manifest, a README, outline-only Markdown examples, editable CSS, asset directories, an output directory, and a `.gitignore`. Choose `--template technical` (default) or `--template minimal`; both CSS files are included so the theme can be switched in `book.yaml`. It intentionally does not generate a fake cover image or impose a fixed chapter structure.
+The starter project contains a manifest, a README, outline-only Markdown examples, editable CSS, asset directories, an output directory, and a `.gitignore`. Choose `--template technical` (default), `academic`, `history`, `classic`, or `modern`; `minimal` remains accepted as a compatibility alias for `modern`. All profile styles and shared base CSS are included so the theme can be switched in `book.yaml`. It intentionally does not generate a fake cover image or impose a fixed chapter structure.
 
 Useful operations:
 
@@ -176,3 +176,13 @@ Legacy projects using the `format` section continue to work. If `page` is also p
 ## Table of contents pagination
 
 Accurate table of contents (TOC) pagination requires an additional PDF pass to map heading locations. CMDR performs a discovery PDF pass, maps hidden heading markers to actual PDF pages, rewrites the TOC, and performs a final stability pass. `pdftotext` is used when available to decode Chromium text reliably. Without `pdftotext`, CMDR does not publish an unverified TOC and reports the missing dependency.
+
+## Publication profiles
+
+The `theme` field accepts `technical`, `academic`, `history`, `classic`, or `modern`. `technical` is the default. `minimal` remains a compatibility alias for `modern`. CMDR loads a shared base stylesheet first, then the selected profile, then user stylesheets. Pipeline, pagination, TOC, headers, footers, overlays and PDF integrity remain shared by every profile.
+
+- `technical`: documentation-oriented typography, clear code and table presentation.
+- `academic`: formal serif typography, structured headings and restrained rules.
+- `history`: narrative serif typography, warm colors and source-oriented quotations.
+- `classic`: traditional book typography, centered chapter presentation and formal rules.
+- `modern`: sans-serif typography, strong hierarchy and restrained minimalist decoration.

@@ -52,7 +52,7 @@ func newCreateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&subtitle, "subtitle", "", "book subtitle")
 	cmd.Flags().StringVar(&author, "author", "", "book author")
 	cmd.Flags().StringVar(&language, "language", "en-US", "book language tag, for example pl-PL")
-	cmd.Flags().StringVar(&template, "template", "technical", "starter theme template: technical or minimal")
+	cmd.Flags().StringVar(&template, "template", "technical", "publication profile: technical, academic, history, classic, modern (minimal is accepted as alias)")
 	cmd.Flags().StringVar(&directory, "dir", ".", "parent directory for the new project")
 	return cmd
 }

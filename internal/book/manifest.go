@@ -245,6 +245,9 @@ func validateManifest(manifest *Manifest) error {
 	if !strings.EqualFold(filepath.Ext(manifest.Output.Filename), ".pdf") {
 		return fmt.Errorf("output.filename must end with .pdf: %q", manifest.Output.Filename)
 	}
+	if manifest.Theme == "" {
+		manifest.Theme = "technical"
+	}
 	if err := normalizePublicationConfig(manifest); err != nil {
 		return err
 	}
