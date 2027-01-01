@@ -3,11 +3,9 @@ package book
 import (
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -130,27 +128,13 @@ func newPreviewCmd() *cobra.Command {
 		Short: "Generate a complete HTML preview of a book",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			project, err := bookengine.LoadProject(args[0])
+			result, err := bookengine.GenerateProjectPreview(args[0], bookengine.ProjectOutputOptions{Output: output, Theme: theme})
 			if err != nil {
 				return err
 			}
-			htmlData, result, err := bookengine.RenderHTML(project, bookengine.RenderOptions{Theme: theme})
-			if err != nil {
-				return err
-			}
-			path, err := resolveProjectOutput(project, output, filepath.Join(project.Manifest.Output.Directory, "preview.html"))
-			if err != nil {
-				return err
-			}
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				return fmt.Errorf("create preview directory: %w", err)
-			}
-			if err := os.WriteFile(path, htmlData, 0o644); err != nil {
-				return fmt.Errorf("write HTML preview %s: %w", path, err)
-			}
-			cmd.Printf("HTML preview generated: %s\nChapters: %d | Markdown files: %d | Images: %d\n", path, result.Chapters, result.MarkdownFiles, result.Images)
+			cmd.Printf("HTML preview generated: %s\nChapters: %d | Markdown files: %d | Images: %d\n", result.OutputPath, result.Render.Chapters, result.Render.MarkdownFiles, result.Render.Images)
 			if open {
-				if err := openFileContext(cmd.Context(), path); err != nil {
+				if err := openFileContext(cmd.Context(), result.OutputPath); err != nil {
 					return fmt.Errorf("preview generated, but the external preview launcher failed: %w", err)
 				}
 			}
@@ -177,45 +161,15 @@ func NewBuildCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			project, err := bookengine.LoadProject(args[0])
+			result, err := bookengine.BuildProjectPDF(cmd.Context(), args[0], bookengine.ProjectBuildOptions{
+				Output: output, Browser: browser, Theme: theme, Force: force, Mode: mode,
+			})
 			if err != nil {
 				return err
 			}
-			htmlData, result, err := bookengine.RenderHTML(project, bookengine.RenderOptions{Theme: theme})
-			if err != nil {
-				return err
-			}
-			outputPath, err := resolveProjectOutput(project, output, filepath.Join(project.Manifest.Output.Directory, project.Manifest.Output.Filename))
-			if err != nil {
-				return err
-			}
-			if filepath.Ext(outputPath) == "" {
-				outputPath += ".pdf"
-			}
-			if !strings.EqualFold(filepath.Ext(outputPath), ".pdf") {
-				return fmt.Errorf("PDF output path must end with .pdf: %s", outputPath)
-			}
-			temp, err := os.CreateTemp(project.Root, ".cmdr-book-*.html")
-			if err != nil {
-				return fmt.Errorf("create temporary HTML document: %w", err)
-			}
-			tempPath := temp.Name()
-			if _, err := temp.Write(htmlData); err != nil {
-				_ = temp.Close()
-				_ = os.Remove(tempPath)
-				return fmt.Errorf("write temporary HTML document: %w", err)
-			}
-			if err := temp.Close(); err != nil {
-				_ = os.Remove(tempPath)
-				return fmt.Errorf("close temporary HTML document: %w", err)
-			}
-			defer func() { _ = os.Remove(tempPath) }()
-			if err := bookengine.BuildPDFModeContext(cmd.Context(), project, tempPath, outputPath, browser, force, mode); err != nil {
-				return err
-			}
-			cmd.Printf("Book PDF generated: %s\nChapters: %d\nMarkdown files: %d\n", outputPath, result.Chapters, result.MarkdownFiles)
-			if len(result.Warnings) > 0 {
-				for _, warning := range result.Warnings {
+			cmd.Printf("Book PDF generated: %s\nChapters: %d\nMarkdown files: %d\n", result.OutputPath, result.Render.Chapters, result.Render.MarkdownFiles)
+			if len(result.Render.Warnings) > 0 {
+				for _, warning := range result.Render.Warnings {
 					cmd.Printf("[WARNING] %s\n", warning)
 				}
 			} else {
@@ -253,25 +207,6 @@ func newInfoCmd() *cobra.Command {
 			return nil
 		},
 	}
-}
-
-func resolveProjectOutput(project *bookengine.Project, output, fallback string) (string, error) {
-	if output == "" {
-		output = fallback
-	}
-	if filepath.IsAbs(output) {
-		clean := filepath.Clean(output)
-		rel, err := filepath.Rel(project.Root, clean)
-		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return "", fmt.Errorf("output path is outside the book directory: %s", clean)
-		}
-		output = rel
-	}
-	resolved, err := bookengine.ValidateProjectPath(project.Root, filepath.ToSlash(output))
-	if err != nil {
-		return "", fmt.Errorf("invalid project output path: %w", err)
-	}
-	return resolved, nil
 }
 
 func defaultTheme(theme string) string {

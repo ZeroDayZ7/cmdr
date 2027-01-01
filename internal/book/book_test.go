@@ -977,10 +977,7 @@ source:
 		t.Fatal(err)
 	}
 	content := string(htmlData)
-	for _, expected := range []string{
-		`toc-kind-part`, `toc-kind-file`, `toc-kind-heading`,
-		`class="file-title"`, `CMDRHEADING:`, `href="#notes"`,
-	} {
+	for _, expected := range []string{`toc-kind-part`, `toc-kind-file`, `toc-kind-heading`, `class="file-title"`, `CMDRHEADING:`, `href="#notes"`} {
 		if !strings.Contains(content, expected) {
 			t.Errorf("direct file TOC missing %q", expected)
 		}
@@ -1012,10 +1009,7 @@ source:
 		t.Fatal(err)
 	}
 	content := string(htmlData)
-	for _, expected := range []string{
-		`class="part-start part-start-`, `class="part-number">Część I`,
-		`class="part-start-title"`, `CMDRHEADING:`, `toc-kind-part`,
-	} {
+	for _, expected := range []string{`class="part-start part-start-`, `class="part-number">Część I`, `class="part-start-title"`, `CMDRHEADING:`, `toc-kind-part`} {
 		if !strings.Contains(content, expected) {
 			t.Errorf("part-start HTML missing %q", expected)
 		}
