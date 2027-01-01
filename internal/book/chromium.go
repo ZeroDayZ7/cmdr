@@ -384,7 +384,7 @@ func BuildPDFWithBrowserModeContext(ctx context.Context, project *Project, htmlP
 		return nil
 	}
 	if project != nil && boolValue(project.Manifest.TOC.Enabled, true) && boolValue(project.Manifest.TOC.PageNumbers, true) {
-		if err := rewriteTOCPageNumbers(project, htmlPath, candidatePath); err != nil {
+		if err := rewriteTOCPageNumbers(ctx, project, htmlPath, candidatePath); err != nil {
 			return fmt.Errorf("pagination TOC pass: %w", err)
 		}
 	}
@@ -436,7 +436,7 @@ func BuildPDFWithBrowserModeContext(ctx context.Context, project *Project, htmlP
 		return fmt.Errorf("prepare page-number overlay path: %w", err)
 	}
 	defer func() { _ = os.Remove(overlaidPath) }()
-	if err := applyPageNumberOverlay(project, candidatePath, overlaidPath); err != nil {
+	if err := applyPageNumberOverlay(ctx, project, candidatePath, overlaidPath); err != nil {
 		return fmt.Errorf("apply visible page numbers: %w", err)
 	}
 	if err := validatePDF(overlaidPath); err != nil {

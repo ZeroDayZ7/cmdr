@@ -1,7 +1,9 @@
 package book
 
 import (
+	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,8 +13,10 @@ import (
 
 var tocPagePlaceholderPattern = regexp.MustCompile(`<span class="toc-page-number" data-target="#([^"]+)"></span>`)
 var headingMarkerPattern = regexp.MustCompile(`CMDRHEADING:([A-Fa-f0-9]+)`)
+var lookUpPdftotext = exec.LookPath
+var pdftotextArguments = func(pdfPath string) []string { return []string{"-layout", pdfPath, "-"} }
 
-func rewriteTOCPageNumbers(project *Project, htmlPath, pdfPath string) error {
+func rewriteTOCPageNumbers(ctx context.Context, project *Project, htmlPath, pdfPath string) error {
 	htmlData, err := os.ReadFile(htmlPath)
 	if err != nil {
 		return fmt.Errorf("read HTML for TOC pagination: %w", err)
@@ -20,7 +24,7 @@ func rewriteTOCPageNumbers(project *Project, htmlPath, pdfPath string) error {
 	if !tocPagePlaceholderPattern.Match(htmlData) {
 		return nil
 	}
-	pages, err := extractHeadingMarkerPages(pdfPath)
+	pages, err := extractHeadingMarkerPages(ctx, pdfPath)
 	if err != nil {
 		return err
 	}
@@ -53,14 +57,10 @@ func rewriteTOCPageNumbers(project *Project, htmlPath, pdfPath string) error {
 	return nil
 }
 
-func extractHeadingMarkerPages(pdfPath string) (map[string]int, error) {
-	pdftotext, err := exec.LookPath("pdftotext")
+func extractHeadingMarkerPages(ctx context.Context, pdfPath string) (map[string]int, error) {
+	output, err := runPDFText(ctx, pdfPath, "extract PDF text for heading markers")
 	if err != nil {
-		return nil, fmt.Errorf("pdftotext is required to extract exact heading pages: %w", err)
-	}
-	output, err := exec.Command(pdftotext, "-layout", pdfPath, "-").Output()
-	if err != nil {
-		return nil, fmt.Errorf("extract PDF text for heading markers: %w", err)
+		return nil, err
 	}
 	pages := make(map[string]int)
 	for pageNumber, pageText := range strings.Split(string(output), "\f") {
@@ -76,4 +76,29 @@ func extractHeadingMarkerPages(pdfPath string) (map[string]int, error) {
 		return nil, fmt.Errorf("no heading markers found in PDF")
 	}
 	return pages, nil
+}
+
+func runPDFText(ctx context.Context, pdfPath, operation string) ([]byte, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	pdftotext, err := lookUpPdftotext("pdftotext")
+	if err != nil {
+		return nil, fmt.Errorf("pdftotext is required to %s: %w", operation, err)
+	}
+	output, err := exec.CommandContext(ctx, pdftotext, pdftotextArguments(pdfPath)...).Output()
+	if err == nil {
+		return output, nil
+	}
+	if contextErr := ctx.Err(); contextErr != nil {
+		if errors.Is(contextErr, context.DeadlineExceeded) {
+			return nil, fmt.Errorf("%s timed out: %w", operation, contextErr)
+		}
+		return nil, fmt.Errorf("%s canceled: %w", operation, contextErr)
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		return nil, fmt.Errorf("%s: pdftotext exited with code %d: %w", operation, exitErr.ExitCode(), err)
+	}
+	return nil, fmt.Errorf("%s: run pdftotext: %w", operation, err)
 }

@@ -1,10 +1,10 @@
 package book
 
 import (
+	"context"
 	"encoding/hex"
 	"fmt"
 	"os"
-	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
@@ -36,7 +36,7 @@ const (
 	SpecialPageBlank        SpecialPageKind = "blank"
 )
 
-func applyPageNumberOverlay(project *Project, inputPath, outputPath string) error {
+func applyPageNumberOverlay(ctx context.Context, project *Project, inputPath, outputPath string) error {
 	pagination := project.Manifest.Pagination
 	if !boolValue(pagination.Enabled, true) {
 		return copyPDFFile(inputPath, outputPath)
@@ -47,7 +47,7 @@ func applyPageNumberOverlay(project *Project, inputPath, outputPath string) erro
 		return fmt.Errorf("count PDF pages for page-number overlay: %w", err)
 	}
 
-	specialPages, err := detectSpecialPageMap(project, inputPath)
+	specialPages, err := detectSpecialPageMap(ctx, project, inputPath)
 	if err != nil {
 		return err
 	}
@@ -298,16 +298,12 @@ func measureToPoints(value, fallback string) float64 {
 	}
 }
 
-func detectSpecialPDFPages(pdfPath string) (map[int]bool, map[int]bool, error) {
+func detectSpecialPDFPages(ctx context.Context, pdfPath string) (map[int]bool, map[int]bool, error) {
 	tocPages := make(map[int]bool)
 	blankPages := make(map[int]bool)
-	pdftotext, err := exec.LookPath("pdftotext")
+	output, err := runPDFText(ctx, pdfPath, "extract text for page-number special-page detection")
 	if err != nil {
-		return nil, nil, fmt.Errorf("pdftotext is required for page-number special-page detection: %w", err)
-	}
-	output, err := exec.Command(pdftotext, "-layout", pdfPath, "-").Output()
-	if err != nil {
-		return nil, nil, fmt.Errorf("extract PDF text for special-page detection: %w", err)
+		return nil, nil, err
 	}
 	for pageNumber, pageText := range strings.Split(string(output), "\f") {
 		physicalPage := pageNumber + 1
@@ -322,12 +318,12 @@ func detectSpecialPDFPages(pdfPath string) (map[int]bool, map[int]bool, error) {
 	return tocPages, blankPages, nil
 }
 
-func detectSpecialPageMap(project *Project, pdfPath string) (SpecialPages, error) {
-	tocPages, blankPages, err := detectSpecialPDFPages(pdfPath)
+func detectSpecialPageMap(ctx context.Context, project *Project, pdfPath string) (SpecialPages, error) {
+	tocPages, blankPages, err := detectSpecialPDFPages(ctx, pdfPath)
 	if err != nil {
 		return SpecialPages{}, err
 	}
-	chapterPages, err := extractHeadingMarkerPages(pdfPath)
+	chapterPages, err := extractHeadingMarkerPages(ctx, pdfPath)
 	if err != nil {
 		return SpecialPages{}, fmt.Errorf("map chapter pages for page-number overlay: %w", err)
 	}
@@ -335,15 +331,13 @@ func detectSpecialPageMap(project *Project, pdfPath string) (SpecialPages, error
 	pageMap := SpecialPages{
 		Title: make(map[int]bool), TOC: tocPages, Part: make(map[int]bool), Chapter: make(map[int]bool), Blank: blankPages,
 	}
-	pdftotext, err := exec.LookPath("pdftotext")
-	if err == nil {
-		output, runErr := exec.Command(pdftotext, "-layout", pdfPath, "-").Output()
-		if runErr == nil {
-			for pageNumber, pageText := range strings.Split(string(output), "\f") {
-				if titleMarkerPattern.MatchString(pageText) {
-					pageMap.Title[pageNumber+1] = true
-				}
-			}
+	output, err := runPDFText(ctx, pdfPath, "extract title markers for page-number overlay")
+	if err != nil {
+		return SpecialPages{}, err
+	}
+	for pageNumber, pageText := range strings.Split(string(output), "\f") {
+		if titleMarkerPattern.MatchString(pageText) {
+			pageMap.Title[pageNumber+1] = true
 		}
 	}
 	if len(pageMap.Title) == 0 {

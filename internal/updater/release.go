@@ -1,6 +1,7 @@
 package updater
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -54,11 +55,18 @@ func PlatformAssetName(goos, goarch, version string) (string, error) {
 }
 
 func FetchLatestRelease(baseURL string, allowPrerelease bool) (*Release, error) {
+	return FetchLatestReleaseContext(context.Background(), baseURL, allowPrerelease)
+}
+
+func FetchLatestReleaseContext(ctx context.Context, baseURL string, allowPrerelease bool) (*Release, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	url := baseURL
 	if allowPrerelease {
 		url = ReleasesAPIURL
 	}
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -158,16 +166,27 @@ func ReleaseVersionTag(raw string) (string, bool, error) {
 }
 
 func FetchReleaseByTag(tag string) (*Release, error) {
-	return fetchReleaseByTag(tag, false)
+	return FetchReleaseByTagContext(context.Background(), tag)
 }
 
 func FetchReleaseByTagAny(tag string) (*Release, error) {
-	return fetchReleaseByTag(tag, true)
+	return FetchReleaseByTagAnyContext(context.Background(), tag)
 }
 
-func fetchReleaseByTag(tag string, allowPrerelease bool) (*Release, error) {
+func FetchReleaseByTagContext(ctx context.Context, tag string) (*Release, error) {
+	return fetchReleaseByTagContext(ctx, tag, false)
+}
+
+func FetchReleaseByTagAnyContext(ctx context.Context, tag string) (*Release, error) {
+	return fetchReleaseByTagContext(ctx, tag, true)
+}
+
+func fetchReleaseByTagContext(ctx context.Context, tag string, allowPrerelease bool) (*Release, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	url := strings.TrimRight(ReleasesAPIURL, "/") + "/tags/" + tag
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
