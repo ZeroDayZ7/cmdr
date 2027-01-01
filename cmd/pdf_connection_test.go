@@ -16,20 +16,25 @@ func TestPDFConnectionCommandsRegistered(t *testing.T) {
 	if err != nil || conn == nil {
 		t.Fatal("pdf conn command is not registered")
 	}
-	connection, _, err := conn.Find([]string{"connection"})
-	if err != nil || connection == nil {
-		t.Fatal("pdf conn connection command is not registered")
+	if len(conn.Aliases) != 1 || conn.Aliases[0] != "connection" {
+		t.Fatalf("pdf conn aliases=%v", conn.Aliases)
 	}
-	initCmd, _, err := connection.Find([]string{"init"})
-	if err != nil || initCmd == nil {
-		t.Fatal("pdf conn connection init command is not registered")
+	connection, _, err := pdf.Find([]string{"connection"})
+	if err != nil || connection != conn {
+		t.Fatal("pdf connection is not an alias of pdf conn")
+	}
+	for _, name := range []string{"init", "build"} {
+		child, _, err := conn.Find([]string{name})
+		if err != nil || child == nil {
+			t.Fatalf("pdf conn %s command is not registered", name)
+		}
 	}
 }
 
 func TestPDFConnectionInitCreatesAndForceReplacesTemplate(t *testing.T) {
 	dir := t.TempDir()
 	cmd := NewPDFConnectionCmd()
-	cmd.SetArgs([]string{"connection", "init", "--config", filepath.Join(dir, "connection.yaml")})
+	cmd.SetArgs([]string{"init", "--config", filepath.Join(dir, "connection.yaml")})
 	var out strings.Builder
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
@@ -47,7 +52,7 @@ func TestPDFConnectionInitCreatesAndForceReplacesTemplate(t *testing.T) {
 		}
 	}
 	cmd = NewPDFConnectionCmd()
-	cmd.SetArgs([]string{"connection", "init", "--config", path})
+	cmd.SetArgs([]string{"init", "--config", path})
 	if err := cmd.Execute(); err == nil {
 		t.Fatal("existing connection.yaml was overwritten without --force")
 	}

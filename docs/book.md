@@ -281,7 +281,7 @@ Relative CSS paths are resolved from `<user-home>/.cmdr`. Missing or invalid con
 
 ## PDF Connection
 
-Use `cmdr pdf conn connection init` to create `connection.yaml` in the current directory. It lists existing PDF files in merge order:
+Use `cmdr pdf conn init` or `cmdr pdf connection init` to create `connection.yaml` in the current directory. It lists existing PDF files in merge order:
 
 ```yaml
 extension: pdf
@@ -292,4 +292,4 @@ files:
   - "02"
 ```
 
-Paths and `output` are resolved relative to `connection.yaml`. Merge with `cmdr pdf conn connection` or `cmdr pdf conn connection build --force`. This functionality does not use Chromium or modify `cmdr book`.
+Paths and `output` are resolved relative to `connection.yaml`. Merge with `cmdr pdf conn build` or `cmdr pdf connection build --force`. This functionality does not use Chromium or modify `cmdr book`.
