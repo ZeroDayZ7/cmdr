@@ -103,7 +103,7 @@ func configuredQuickBrowser(explicit string) (string, error) {
 	if strings.TrimSpace(explicit) != "" {
 		return "", nil
 	}
-	configured, err := globalconfig.Get("quick.browser")
+	configured, err := globalconfig.LoadQuickBrowser()
 	if errors.Is(err, globalconfig.ErrKeyNotFound) {
 		configured, err = globalconfig.Get("book.browser")
 	}

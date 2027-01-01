@@ -36,9 +36,16 @@ cmdr config set quick.theme modern
 cmdr config get quick.theme
 ```
 
-`--theme` overrides `quick.theme` in `<user-home>/.cmdr/quick-config.yaml`. Quick PDF has one configuration file, independent of `book.yaml` and Book's publication profiles. The existing browser selection is reused (`--browser`, `book.browser`, `CHROME_BIN`, then automatic discovery).
+`--theme` overrides `quick.theme` in `<user-home>/.cmdr/quick-config.yaml`. Quick PDF has one configuration file, independent of `book.yaml` and Book's publication profiles. Configure its browser with `quick.browser` in this file; the priority is `--browser`, `quick.browser`, the legacy `book.browser` fallback, `CHROME_BIN`, then automatic discovery.
 
-Relative output paths are resolved from the project root. Existing PDF files are not replaced unless `--force` is set. Set the browser once in the Book module configuration rather than in each project:
+Relative output paths are resolved from the current working directory. Existing PDF files are not replaced unless `--force` is set. Configure a Quick-specific browser once rather than on every invocation:
+
+```powershell
+cmdr config set quick.browser "C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe"
+cmdr config get quick.browser
+```
+
+Previously configured `book.browser` values remain a fallback for Quick PDF. Book builds continue to use their own `book.browser` setting:
 
 ```powershell
 cmdr config set book.browser "C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe"

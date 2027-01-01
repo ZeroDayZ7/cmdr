@@ -194,12 +194,33 @@ func TestLoadQuickConfigReadsOptionalBrowser(t *testing.T) {
 	if err := os.WriteFile(path, []byte("theme: quick\nbrowser: /custom/chromium\ncss:\n  path: quick/quick.css\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadQuickConfig("body { color: red; }"); err != nil {
+	config, err := LoadQuickConfig("body { color: red; }")
+	if err != nil {
 		t.Fatal(err)
+	}
+	if config.Browser != "/custom/chromium" {
+		t.Fatalf("QuickConfig.Browser = %q, want /custom/chromium", config.Browser)
+	}
+	loadedBrowser, err := LoadQuickBrowser()
+	if err != nil || loadedBrowser != config.Browser {
+		t.Fatalf("LoadQuickBrowser() = %q, %v; want %q", loadedBrowser, err, config.Browser)
 	}
 	browser, err := Get("quick.browser")
 	if err != nil || browser != "/custom/chromium" {
 		t.Fatalf("Quick browser = %q, %v", browser, err)
+	}
+}
+
+func TestLoadQuickBrowserReportsMissingSetting(t *testing.T) {
+	setHome(t, t.TempDir())
+	if _, err := LoadQuickBrowser(); !errors.Is(err, ErrKeyNotFound) {
+		t.Fatalf("missing Quick browser error = %v, want ErrKeyNotFound", err)
+	}
+	if _, err := LoadQuickConfig("body { color: red; }"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadQuickBrowser(); !errors.Is(err, ErrKeyNotFound) {
+		t.Fatalf("unset Quick browser error = %v, want ErrKeyNotFound", err)
 	}
 }
 
