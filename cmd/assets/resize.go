@@ -42,10 +42,11 @@ func NewResizeCmd() *cobra.Command {
 			if width <= 0 || height <= 0 {
 				return fmt.Errorf("--width/-w and --height/-H must be positive integers")
 			}
+			fit = strings.ToLower(strings.TrimSpace(fit))
 			if fit == "" {
 				fit = "contain"
 			}
-			switch strings.ToLower(fit) {
+			switch fit {
 			case "contain", "cover", "stretch":
 			default:
 				return fmt.Errorf("invalid fit mode %q: expected contain, cover, or stretch", fit)
