@@ -3,6 +3,7 @@ package profiles
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -46,6 +47,24 @@ func TestEnsureConfigDirCreatesDirectory(t *testing.T) {
 	}
 	if !info.IsDir() {
 		t.Fatalf("config path is not a directory: %q", dir)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
+		t.Fatalf("config directory permissions = %04o, want 0700", info.Mode().Perm())
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := EnsureConfigDir(); err != nil {
+			t.Fatal(err)
+		}
+		info, err = os.Stat(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o700 {
+			t.Fatalf("existing config directory permissions = %04o, want 0700", info.Mode().Perm())
+		}
 	}
 }
 

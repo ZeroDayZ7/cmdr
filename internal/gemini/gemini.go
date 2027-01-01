@@ -107,6 +107,9 @@ func LoadConfig() (Config, []string, error) {
 	if err != nil {
 		return Config{}, nil, err
 	}
+	if err := profiles.SecureConfigFile(path); err != nil {
+		return Config{}, nil, fmt.Errorf("secure config file %s: %w", path, err)
+	}
 
 	warnings := []string{}
 	content, err := os.ReadFile(path)
@@ -201,6 +204,9 @@ func SaveConfig(cfg Config) error {
 	if err != nil {
 		return err
 	}
+	if err := profiles.SecureConfigFile(path); err != nil {
+		return fmt.Errorf("secure existing config file %s: %w", path, err)
+	}
 
 	services := serviceFile{}
 	content, err := os.ReadFile(path)
@@ -222,8 +228,60 @@ func SaveConfig(cfg Config) error {
 	if err != nil {
 		return fmt.Errorf("failed to encode config file %s: %w", path, err)
 	}
-	if err := os.WriteFile(path, data, 0644); err != nil {
+	if err := writeConfigAtomically(path, data); err != nil {
 		return fmt.Errorf("failed to write config file %s: %w", path, err)
+	}
+	return nil
+}
+
+func writeConfigAtomically(path string, data []byte) error {
+	return writeConfigAtomicallyWithPublisher(path, data, replaceConfigFile)
+}
+
+func writeConfigAtomicallyWithPublisher(path string, data []byte, publish func(string, string) error) (retErr error) {
+	return writeConfigAtomicallyWithWriter(path, data, publish, func(file *os.File, content []byte) (int, error) {
+		return file.Write(content)
+	})
+}
+
+func writeConfigAtomicallyWithWriter(path string, data []byte, publish func(string, string) error, write func(*os.File, []byte) (int, error)) (retErr error) {
+	temp, err := os.CreateTemp(filepath.Dir(path), ".gemini-config-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create temporary config file: %w", err)
+	}
+	tempPath := temp.Name()
+	defer func() {
+		if err := os.Remove(tempPath); err != nil && !os.IsNotExist(err) {
+			retErr = errors.Join(retErr, fmt.Errorf("remove temporary config file: %w", err))
+		}
+	}()
+
+	if err := temp.Chmod(0o600); err != nil {
+		_ = temp.Close()
+		return fmt.Errorf("set temporary config permissions: %w", err)
+	}
+	if err := profiles.SecureConfigFile(tempPath); err != nil {
+		_ = temp.Close()
+		return fmt.Errorf("secure temporary config file: %w", err)
+	}
+	written, err := write(temp, data)
+	if err != nil {
+		_ = temp.Close()
+		return fmt.Errorf("write temporary config file: %w", err)
+	}
+	if written != len(data) {
+		_ = temp.Close()
+		return fmt.Errorf("write temporary config file: %w", io.ErrShortWrite)
+	}
+	if err := temp.Sync(); err != nil {
+		_ = temp.Close()
+		return fmt.Errorf("sync temporary config file: %w", err)
+	}
+	if err := temp.Close(); err != nil {
+		return fmt.Errorf("close temporary config file: %w", err)
+	}
+	if err := publish(tempPath, path); err != nil {
+		return fmt.Errorf("publish config file: %w", err)
 	}
 	return nil
 }

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -36,6 +37,19 @@ func TestLoadConfigCreatesModernDefault(t *testing.T) {
 	}
 	if cfg.BaseURL != DefaultBaseURL || cfg.Model != DefaultModel || cfg.API != InteractionsAPI {
 		t.Fatalf("unexpected default config: %#v", cfg)
+	}
+	if runtime.GOOS != "windows" {
+		path, err := profiles.GetAskConfigPath()
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Fatalf("new config permissions=%04o, want 0600", info.Mode().Perm())
+		}
 	}
 }
 
@@ -85,6 +99,164 @@ func TestSaveAndLoadPersistentModel(t *testing.T) {
 	}
 	if loaded.Model != "gemini-2.5-pro" {
 		t.Fatalf("loaded model = %q", loaded.Model)
+	}
+}
+
+func TestSaveConfigAtomicallyPreservesOtherSettingsAndSecuresFile(t *testing.T) {
+	home := setGeminiTestHome(t)
+	path, err := profiles.GetAskConfigPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"other":{"keep":true},"gemini":{"apiKey":"old-key","model":"old-model"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := DefaultConfig()
+	cfg.APIKey = "new-key"
+	cfg.Model = "gemini-2.5-pro"
+	if err := SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var services map[string]json.RawMessage
+	if err := json.Unmarshal(data, &services); err != nil {
+		t.Fatalf("updated config is invalid JSON: %v", err)
+	}
+	var other map[string]bool
+	if err := json.Unmarshal(services["other"], &other); err != nil || !other["keep"] {
+		t.Fatalf("unrelated config was not preserved: value=%v err=%v", other, err)
+	}
+	var loaded Config
+	if err := json.Unmarshal(services["gemini"], &loaded); err != nil {
+		t.Fatal(err)
+	}
+	if loaded.APIKey != "new-key" || loaded.Model != "gemini-2.5-pro" {
+		t.Fatalf("updated Gemini config=%+v", loaded)
+	}
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Fatalf("config permissions=%04o, want 0600", info.Mode().Perm())
+		}
+		configDirInfo, err := os.Stat(filepath.Dir(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if configDirInfo.Mode().Perm() != 0o700 {
+			t.Fatalf("config directory permissions=%04o, want 0700", configDirInfo.Mode().Perm())
+		}
+	}
+	matches, err := filepath.Glob(filepath.Join(home, ".cmdr", ".gemini-config-*.tmp"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(matches) != 0 {
+		t.Fatalf("temporary config files remain: %v", matches)
+	}
+}
+
+func TestLoadConfigTightensExistingPermissiveFile(t *testing.T) {
+	setGeminiTestHome(t)
+	path, err := profiles.GetAskConfigPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"gemini":{"apiKey":"kept-secret","model":"gemini-2.5-flash"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _, err := LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.APIKey != "kept-secret" || cfg.Model != "gemini-2.5-flash" {
+		t.Fatalf("existing config data changed: %+v", cfg)
+	}
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Fatalf("existing config permissions=%04o, want 0600", info.Mode().Perm())
+		}
+	}
+}
+
+func TestAtomicConfigPublishFailurePreservesExistingFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".config.json")
+	previous := []byte(`{"other":{"value":"preserve"}}`)
+	if err := os.WriteFile(path, previous, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wantErr := errors.New("simulated publish failure")
+	err := writeConfigAtomicallyWithPublisher(path, []byte(`{"other":{"value":"replace"}}`), func(tempPath, destination string) error {
+		if filepath.Dir(tempPath) != filepath.Dir(destination) {
+			t.Fatalf("temporary config is not on destination filesystem: temp=%s dst=%s", tempPath, destination)
+		}
+		if runtime.GOOS != "windows" {
+			info, err := os.Stat(tempPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Mode().Perm() != 0o600 {
+				t.Fatalf("temporary config permissions=%04o, want 0600", info.Mode().Perm())
+			}
+		}
+		return wantErr
+	})
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("publish error=%v, want %v", err, wantErr)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(previous) {
+		t.Fatalf("existing config changed on failed publish: %s", got)
+	}
+	matches, err := filepath.Glob(filepath.Join(filepath.Dir(path), ".gemini-config-*.tmp"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(matches) != 0 {
+		t.Fatalf("temporary config files remain after failed publish: %v", matches)
+	}
+}
+
+func TestAtomicConfigWriteFailurePreservesExistingFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".config.json")
+	previous := []byte(`{"other":{"value":"preserve"}}`)
+	if err := os.WriteFile(path, previous, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wantErr := errors.New("simulated write failure")
+	err := writeConfigAtomicallyWithWriter(path, []byte(`{"other":{"value":"replace"}}`), replaceConfigFile, func(file *os.File, content []byte) (int, error) {
+		return 0, wantErr
+	})
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("write error=%v, want %v", err, wantErr)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(previous) {
+		t.Fatalf("existing config changed on write failure: %s", got)
+	}
+	matches, err := filepath.Glob(filepath.Join(filepath.Dir(path), ".gemini-config-*.tmp"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(matches) != 0 {
+		t.Fatalf("temporary config files remain after write failure: %v", matches)
 	}
 }
 
