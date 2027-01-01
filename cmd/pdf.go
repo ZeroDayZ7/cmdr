@@ -74,22 +74,9 @@ func NewPDFCmd() *cobra.Command {
 			if !strings.EqualFold(filepath.Ext(outputPath), ".pdf") {
 				return fmt.Errorf("PDF output path must end with .pdf: %s", outputPath)
 			}
-			temp, err := os.CreateTemp(filepath.Dir(input), ".cmdr-markdown-*.html")
-			if err != nil {
-				return fmt.Errorf("create temporary standalone HTML: %w", err)
-			}
-			tempPath := temp.Name()
-			if _, err := temp.Write(htmlData); err != nil {
-				_ = temp.Close()
-				_ = os.Remove(tempPath)
-				return fmt.Errorf("write temporary standalone HTML: %w", err)
-			}
-			if err := temp.Close(); err != nil {
-				_ = os.Remove(tempPath)
-				return fmt.Errorf("close temporary standalone HTML: %w", err)
-			}
-			defer func() { _ = os.Remove(tempPath) }()
-			if err := pdfengine.BuildHTMLContext(cmd.Context(), tempPath, outputPath, browser, force); err != nil {
+			if err := pdfengine.WithTempHTML(filepath.Dir(input), ".cmdr-markdown-*.html", htmlData, func(tempPath string) error {
+				return pdfengine.BuildHTMLContext(cmd.Context(), tempPath, outputPath, browser, force)
+			}); err != nil {
 				return err
 			}
 			cmd.Printf("PDF generated: %s\n", outputPath)

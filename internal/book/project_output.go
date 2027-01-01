@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	pdfengine "github.com/zerodayz7/cmdr/internal/pdf"
 )
 
 type ProjectOutputOptions struct {
@@ -77,23 +79,9 @@ func BuildProjectPDF(ctx context.Context, projectDirectory string, options Proje
 		return ProjectOutputResult{}, fmt.Errorf("PDF output path must end with .pdf: %s", outputPath)
 	}
 
-	temp, err := os.CreateTemp(project.Root, ".cmdr-book-*.html")
-	if err != nil {
-		return ProjectOutputResult{}, fmt.Errorf("create temporary HTML document: %w", err)
-	}
-	tempPath := temp.Name()
-	if _, err := temp.Write(htmlData); err != nil {
-		_ = temp.Close()
-		_ = os.Remove(tempPath)
-		return ProjectOutputResult{}, fmt.Errorf("write temporary HTML document: %w", err)
-	}
-	if err := temp.Close(); err != nil {
-		_ = os.Remove(tempPath)
-		return ProjectOutputResult{}, fmt.Errorf("close temporary HTML document: %w", err)
-	}
-	defer func() { _ = os.Remove(tempPath) }()
-
-	if err := BuildPDFModeContext(ctx, project, tempPath, outputPath, options.Browser, options.Force, mode); err != nil {
+	if err := pdfengine.WithTempHTML(project.Root, ".cmdr-book-*.html", htmlData, func(tempPath string) error {
+		return BuildPDFModeContext(ctx, project, tempPath, outputPath, options.Browser, options.Force, mode)
+	}); err != nil {
 		return ProjectOutputResult{}, err
 	}
 	return ProjectOutputResult{OutputPath: outputPath, Render: renderResult}, nil
