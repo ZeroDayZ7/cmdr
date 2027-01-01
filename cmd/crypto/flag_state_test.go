@@ -56,6 +56,18 @@ func TestCryptoCommandDefaultsAndRequiredValidationRemain(t *testing.T) {
 			t.Fatalf("%s should fail required flag validation", name)
 		}
 	}
+	for name, cmd := range map[string]*cobra.Command{
+		"encrypt":      newEncryptCmd(),
+		"decrypt":      newDecryptCmd(),
+		"pass-encrypt": newPassEncryptCmd(),
+		"pass-decrypt": newPassDecryptCmd(),
+		"generate-key": newGenerateKeyCmd(),
+	} {
+		flag := cmd.Flags().Lookup("force")
+		if flag == nil || flag.DefValue != "false" {
+			t.Errorf("%s force flag = %#v; want default false", name, flag)
+		}
+	}
 }
 
 func TestRandomCommandInstancesDoNotShareLength(t *testing.T) {

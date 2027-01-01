@@ -13,6 +13,15 @@ import (
 
 // EncryptFileArgon2 szyfruje plik za pomocą hasła (Argon2id + AES-GCM)
 func EncryptFileArgon2(inputPath, password, outDir string) (string, error) {
+	return EncryptFileArgon2WithOverwrite(inputPath, password, outDir, false)
+}
+
+func EncryptFileArgon2WithOverwrite(inputPath, password, outDir string, overwrite bool) (string, error) {
+	fileName := filepath.Base(inputPath)
+	encPath := filepath.Join(outDir, fileName+".enc")
+	if err := checkFileDestination(encPath, overwrite); err != nil {
+		return "", err
+	}
 	if err := os.MkdirAll(outDir, 0700); err != nil {
 		return "", fmt.Errorf("failed to create output folder: %w", err)
 	}
@@ -49,10 +58,7 @@ func EncryptFileArgon2(inputPath, password, outDir string) (string, error) {
 	// Struktura pliku wyjściowego: [16 B salt][nonce + ciphertext]
 	finalPayload := append(salt, ciphertext...)
 
-	fileName := filepath.Base(inputPath)
-	encPath := filepath.Join(outDir, fileName+".enc")
-
-	if err := os.WriteFile(encPath, finalPayload, 0600); err != nil {
+	if err := writeEncryptedFileAtomic(encPath, finalPayload, overwrite); err != nil {
 		return "", fmt.Errorf("failed to write encrypted file: %w", err)
 	}
 
@@ -61,6 +67,13 @@ func EncryptFileArgon2(inputPath, password, outDir string) (string, error) {
 
 // DecryptFileArgon2 odszyfrowuje plik za pomocą hasła (Argon2id + AES-GCM)
 func DecryptFileArgon2(inputPath, password, outPath string) error {
+	return DecryptFileArgon2WithOverwrite(inputPath, password, outPath, false)
+}
+
+func DecryptFileArgon2WithOverwrite(inputPath, password, outPath string, overwrite bool) error {
+	if err := checkFileDestination(outPath, overwrite); err != nil {
+		return err
+	}
 	data, err := os.ReadFile(inputPath)
 	if err != nil {
 		return fmt.Errorf("failed to read encrypted file: %w", err)
@@ -99,7 +112,7 @@ func DecryptFileArgon2(inputPath, password, outPath string) error {
 		return fmt.Errorf("decryption failed (invalid password or corrupted file): %w", err)
 	}
 
-	if err := writeDecryptedAtomic(outPath, plaintext); err != nil {
+	if err := writeDecryptedAtomicWithOverwrite(outPath, plaintext, overwrite); err != nil {
 		return err
 	}
 

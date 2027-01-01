@@ -10,10 +10,11 @@ import (
 )
 
 type encryptOptions struct {
-	file string
-	dir  string
-	key  string
-	out  string
+	file  string
+	dir   string
+	key   string
+	out   string
+	force bool
 }
 
 func newEncryptCmd() *cobra.Command {
@@ -26,6 +27,7 @@ func newEncryptCmd() *cobra.Command {
 Encrypt a single file or a folder. 
 Encrypted file and AES key are saved in the output folder.
 If no key is provided, a random AES key is generated.
+Existing outputs are not replaced unless --force is specified.
 `,
 		RunE: func(cmd *cobra.Command, args []string) error {
 
@@ -53,7 +55,7 @@ If no key is provided, a random AES key is generated.
 				}
 			}
 			if options.file != "" {
-				encPath, keyPath, err := crypto.EncryptFileAES(options.file, key, outFolder)
+				encPath, keyPath, err := crypto.EncryptFileAESWithOverwrite(options.file, key, outFolder, options.force)
 				if err != nil {
 					return err
 				}
@@ -70,7 +72,7 @@ If no key is provided, a random AES key is generated.
 					}
 				}
 			} else if options.dir != "" {
-				encPath, keyPath, err := crypto.EncryptFolderAES(options.dir, key, outFolder)
+				encPath, keyPath, err := crypto.EncryptFolderAESWithOverwrite(options.dir, key, outFolder, options.force)
 				if err != nil {
 					return err
 				}
@@ -94,5 +96,6 @@ If no key is provided, a random AES key is generated.
 	cmd.Flags().StringVarP(&options.dir, "dir", "d", "", "Folder to encrypt")
 	cmd.Flags().StringVarP(&options.key, "key", "k", "", "AES key in hex (optional)")
 	cmd.Flags().StringVarP(&options.out, "out", "o", "", "Output folder (default: encrypted)")
+	cmd.Flags().BoolVar(&options.force, "force", false, "Replace existing encrypted outputs (AES pair is rolled back on failure)")
 	return cmd
 }

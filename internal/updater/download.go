@@ -4,6 +4,8 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"compress/gzip"
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,14 +17,31 @@ import (
 
 const MaxArchiveBytes int64 = 128 << 20
 
+// A two-hour cap lets a 128 MiB release artifact finish at roughly 18 KiB/s.
+const downloadTimeout = 2 * time.Hour
+
 type DownloadProgressFunc func(downloaded, total int64, elapsed time.Duration)
 
 func DownloadToFile(url, destination string, maxBytes int64) error {
-	return DownloadToFileWithProgress(url, destination, maxBytes, nil)
+	return DownloadToFileContext(context.Background(), url, destination, maxBytes)
 }
 
 func DownloadToFileWithProgress(url, destination string, maxBytes int64, onProgress DownloadProgressFunc) error {
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+	return DownloadToFileWithProgressContext(context.Background(), url, destination, maxBytes, onProgress)
+}
+
+func DownloadToFileContext(ctx context.Context, url, destination string, maxBytes int64) error {
+	return DownloadToFileWithProgressContext(ctx, url, destination, maxBytes, nil)
+}
+
+func DownloadToFileWithProgressContext(ctx context.Context, url, destination string, maxBytes int64, onProgress DownloadProgressFunc) (retErr error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(ctx, downloadTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
 	}
@@ -44,7 +63,20 @@ func DownloadToFileWithProgress(url, destination string, maxBytes int64, onProgr
 		return err
 	}
 	tmp := out.Name()
-	cleanup := func() { _ = out.Close(); _ = os.Remove(tmp) }
+	closed := false
+	published := false
+	defer func() {
+		if !closed {
+			if err := out.Close(); err != nil {
+				retErr = errors.Join(retErr, fmt.Errorf("close partial download: %w", err))
+			}
+		}
+		if !published {
+			if err := os.Remove(tmp); err != nil && !os.IsNotExist(err) {
+				retErr = errors.Join(retErr, fmt.Errorf("remove partial download: %w", err))
+			}
+		}
+	}()
 	started := time.Now()
 	limited := io.LimitReader(resp.Body, maxBytes+1)
 	buffer := make([]byte, 32*1024)
@@ -56,11 +88,9 @@ func DownloadToFileWithProgress(url, destination string, maxBytes int64, onProgr
 			writtenBytes, writeErr := out.Write(buffer[:read])
 			written += int64(writtenBytes)
 			if writeErr != nil {
-				cleanup()
 				return fmt.Errorf("write download: %w", writeErr)
 			}
 			if writtenBytes != read {
-				cleanup()
 				return fmt.Errorf("write download: %w", io.ErrShortWrite)
 			}
 			now := time.Now()
@@ -73,7 +103,6 @@ func DownloadToFileWithProgress(url, destination string, maxBytes int64, onProgr
 			break
 		}
 		if readErr != nil {
-			cleanup()
 			if readErr == io.ErrUnexpectedEOF && resp.ContentLength >= 0 {
 				return fmt.Errorf("download interrupted: received %d of %d bytes: %w", written, resp.ContentLength, readErr)
 			}
@@ -84,17 +113,26 @@ func DownloadToFileWithProgress(url, destination string, maxBytes int64, onProgr
 		onProgress(written, resp.ContentLength, time.Since(started))
 	}
 	if written > maxBytes {
-		cleanup()
 		return fmt.Errorf("download exceeds size limit")
 	}
-	if err := out.Close(); err != nil {
-		cleanup()
-		return err
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("download canceled: %w", err)
+	}
+	if err := out.Sync(); err != nil {
+		return fmt.Errorf("sync downloaded file: %w", err)
+	}
+	closeErr := out.Close()
+	closed = true
+	if closeErr != nil {
+		return fmt.Errorf("close downloaded file: %w", closeErr)
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("download canceled before publication: %w", err)
 	}
 	if err := os.Rename(tmp, destination); err != nil {
-		_ = os.Remove(tmp)
 		return err
 	}
+	published = true
 	return nil
 }
 

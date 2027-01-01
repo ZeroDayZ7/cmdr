@@ -28,10 +28,29 @@ func EnsureConfigDir() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", fmt.Errorf("create config directory %s: %w", dir, err)
 	}
+	if err := secureConfigDirectory(dir); err != nil {
+		return "", fmt.Errorf("secure config directory %s: %w", dir, err)
+	}
 	return dir, nil
+}
+
+// SecureConfigFile restricts an existing configuration file to the current user using
+// platform-appropriate permissions or ACLs. A missing file is allowed for atomic creation.
+func SecureConfigFile(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("configuration path is not a regular file")
+	}
+	return secureConfigFile(path)
 }
 
 func GetConfigPath() (string, error) {

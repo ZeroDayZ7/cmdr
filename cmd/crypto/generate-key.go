@@ -13,6 +13,7 @@ type generateKeyOptions struct {
 	keyType string
 	keySize int
 	outDir  string
+	force   bool
 }
 
 // newGenerateKeyCmd returns the generate-key subcommand
@@ -25,7 +26,8 @@ func newGenerateKeyCmd() *cobra.Command {
 		Long: `
 Generate an RSA private/public key pair and save it in a folder.
 Defaults to creating a 'keys' folder in the current directory.
-Supported types: rsa (2048, 3072, or 4096 bits).`,
+Supported types: rsa (2048, 3072, or 4096 bits).
+Existing key files are never replaced unless --force is specified.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 
 			outDir := options.outDir
@@ -43,7 +45,7 @@ Supported types: rsa (2048, 3072, or 4096 bits).`,
 				if options.keySize != 2048 && options.keySize != 3072 && options.keySize != 4096 {
 					return fmt.Errorf("invalid RSA key size: %d (use 2048, 3072, 4096)", options.keySize)
 				}
-				err := crypto.GenerateRSAKey(options.keySize, privPath, pubPath)
+				err := crypto.GenerateRSAKeyWithOverwrite(options.keySize, privPath, pubPath, options.force)
 				if err == nil {
 					if _, writeErr := fmt.Fprintf(cmd.OutOrStdout(), "RSA key pair generated successfully in folder: %s\n", outDir); writeErr != nil {
 						return fmt.Errorf("write key generation status: %w", writeErr)
@@ -59,5 +61,6 @@ Supported types: rsa (2048, 3072, or 4096 bits).`,
 	cmd.Flags().StringVarP(&options.keyType, "type", "t", "rsa", "Key type (currently supported: rsa)")
 	cmd.Flags().IntVarP(&options.keySize, "size", "s", 4096, "Key size in bits (RSA only: 2048, 3072, 4096)")
 	cmd.Flags().StringVarP(&options.outDir, "dir", "d", "", "Output folder for key pair (default: keys)")
+	cmd.Flags().BoolVar(&options.force, "force", false, "Replace existing RSA keys transactionally")
 	return cmd
 }

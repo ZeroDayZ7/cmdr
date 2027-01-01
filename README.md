@@ -22,6 +22,8 @@ CMDR is implemented in Go and uses Cobra for command registration and help. It i
 ## Features
 
 - Asset utilities for favicons, resizing, image conversion, and numbered-image PDFs.
+- Markdown book projects with validation, self-contained HTML previews, and Chromium PDF publishing.
+- Module settings via `cmdr config get|set`, stored in the existing user `.cmdr` directory.
 - AES and password-based encryption, RSA key generation, checksums, and secure random values.
 - Project bootstrapping, Go project information and templates, profile-based source annotation and comment removal.
 - Git and Go shortcuts registered as built-in-style custom commands.
@@ -79,6 +81,8 @@ cmdr --help
 
 # Show help for a command group
 cmdr assets --help
+cmdr book --help
+cmdr config --help
 cmdr crypto --help
 ```
 
@@ -91,8 +95,10 @@ cmdr crypto --help
 | `ask` | Send prompts to Gemini; includes model discovery and configuration subcommands. |
 | `assets` | Generate favicons, resize and convert images, and create PDFs. |
 | `bootstrap` | Prepare configuration; currently provides `prepare-password`. |
+| `book` | Create, validate, preview, and build Markdown book projects; see [book publishing](docs/book.md). |
 | `checksum` | Compute SHA-256, SHA-512, or MD5 checksums. |
 | `clean` | Delete directories with a specified name below the current directory. |
+| `config` | Read and update shared global CMDR configuration values. |
 | `completion` | Generate shell-specific Cobra completion scripts. |
 | `create-service` | Create a microservice directory from the built-in template. |
 | `crypto` | Generate keys/random values and encrypt or decrypt files and folders. |
@@ -114,6 +120,7 @@ cmdr crypto --help
 | `killport` | Locate and optionally terminate the process using a port. |
 | `killprocess` | Find and optionally terminate processes by name. |
 | `remove-comments` | Remove comments according to a detected or selected profile. |
+| `system` | Scan filesystem metadata with text or JSON reports. |
 | `tree` | Display a directory tree in ASCII, JSON, CSV, or Markdown format. |
 | `update` | Check for or install stable and pre-release updates. |
 | `version` | Display the version and build information. |
@@ -275,6 +282,12 @@ cmdr files-combine
 
 # Combine selected directories and extensions
 cmdr files-combine --dir internal/profiles,pkg --extensions go,proto --name combined.txt
+
+# Combine files from the default project-root list
+cmdr files-combine -f
+
+# Combine files from a custom project-root list with extension filtering
+cmdr files-combine -f lista.txt -e go,json
 
 # Delete all directories named logs below the current directory
 cmdr clean --dir logs

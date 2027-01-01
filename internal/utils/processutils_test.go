@@ -105,3 +105,52 @@ func TestShowProcessInfoWithStreamsNilWriterFallback(t *testing.T) {
 		t.Fatalf("stdout fallback missing: %q", output.String())
 	}
 }
+
+func TestParseWindowsNetstatListenerPIDsMatchesExactLocalPort(t *testing.T) {
+	output := []byte(`
+  TCP    0.0.0.0:80          0.0.0.0:0              LISTENING       42
+  TCP    [::]:80             [::]:0                 LISTENING       7
+  TCP    0.0.0.0:8080        0.0.0.0:0              LISTENING       80
+  TCP    10.0.0.1:1234       192.0.2.1:80           ESTABLISHED     99
+  TCP    10.0.0.1:80         192.0.2.1:8080         ESTABLISHED     98
+  TCP    10.0.0.1:80         0.0.0.0:0              TIME_WAIT       97
+  UDP    0.0.0.0:80          *:*                                    96
+`)
+	pids, err := parseWindowsNetstatListenerPIDs(output, 80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(pids, ",") != "7,42" {
+		t.Fatalf("listener PIDs = %v, want [7 42]", pids)
+	}
+}
+
+func TestGetWindowsPIDsByPortDistinguishesNoProcessAndNetstatFailure(t *testing.T) {
+	pids, err := getWindowsPIDsByPort(43210, func(name string, args ...string) ([]byte, error) {
+		if name != "netstat" || strings.Join(args, " ") != "-ano" {
+			t.Fatalf("command = %s %v", name, args)
+		}
+		return []byte("Active Connections\n"), nil
+	})
+	if err != nil || len(pids) != 0 {
+		t.Fatalf("empty netstat result = %v, %v; want no processes and no error", pids, err)
+	}
+
+	wantErr := errors.New("netstat unavailable")
+	if _, err := getWindowsPIDsByPort(80, func(string, ...string) ([]byte, error) {
+		return nil, wantErr
+	}); !errors.Is(err, wantErr) {
+		t.Fatalf("netstat error = %v, want %v", err, wantErr)
+	}
+}
+
+func TestGetPIDsByPortRejectsInvalidPortBeforeCommand(t *testing.T) {
+	for _, port := range []int{-1, 0, 65536} {
+		if _, err := GetPIDsByPort(port); err == nil {
+			t.Errorf("port %d was accepted", port)
+		}
+	}
+	if _, err := parseWindowsNetstatListenerPIDs(nil, 65536); err == nil {
+		t.Fatal("netstat parser accepted port 65536")
+	}
+}

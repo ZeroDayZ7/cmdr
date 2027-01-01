@@ -54,8 +54,8 @@ func NewConvertCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("load asset config: %w", err)
 			}
-			if !overwrite && cfg.Defaults.Overwrite {
-				overwrite = true
+			if !cmd.Flags().Changed("overwrite") {
+				overwrite = cfg.Defaults.Overwrite
 			}
 
 			resolvedFormat, err := assetconvert.ConvertImage(inputPath, outputPath, outputFormat, quality, lossless, overwrite)

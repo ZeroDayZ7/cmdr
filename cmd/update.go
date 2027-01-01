@@ -49,14 +49,14 @@ func NewUpdateCmd() *cobra.Command {
 				version = strings.TrimPrefix(version, "v")
 				tag := "v" + version
 				if prerelease {
-					release, err = updater.FetchReleaseByTagAny(tag)
+					release, err = updater.FetchReleaseByTagAnyContext(cmd.Context(), tag)
 				} else {
-					release, err = updater.FetchReleaseByTag(tag)
+					release, err = updater.FetchReleaseByTagContext(cmd.Context(), tag)
 				}
 			} else if prerelease {
-				release, err = updater.FetchLatestRelease(updater.ReleasesAPIURL, true)
+				release, err = updater.FetchLatestReleaseContext(cmd.Context(), updater.ReleasesAPIURL, true)
 			} else {
-				release, err = updater.FetchLatestRelease(updater.LatestReleaseURL, false)
+				release, err = updater.FetchLatestReleaseContext(cmd.Context(), updater.LatestReleaseURL, false)
 			}
 			if err != nil {
 				return err
@@ -128,7 +128,7 @@ func NewUpdateCmd() *cobra.Command {
 			progress := updater.NewProgressRenderer(cmd.OutOrStdout())
 			started := time.Now()
 			var downloaded int64
-			if err := updater.DownloadToFileWithProgress(asset.BrowserDownloadURL, archivePath, updater.MaxArchiveBytes, func(downloadedBytes, total int64, elapsed time.Duration) {
+			if err := updater.DownloadToFileWithProgressContext(cmd.Context(), asset.BrowserDownloadURL, archivePath, updater.MaxArchiveBytes, func(downloadedBytes, total int64, elapsed time.Duration) {
 				downloaded = downloadedBytes
 				progress.Render(updater.DownloadProgress{Downloaded: downloadedBytes, Total: total, Elapsed: elapsed})
 			}); err != nil {
@@ -136,7 +136,7 @@ func NewUpdateCmd() *cobra.Command {
 				return err
 			}
 			progress.Finish(downloaded, time.Since(started))
-			if err := updater.DownloadToFile(checksumAsset.BrowserDownloadURL, checksumPath, 1<<20); err != nil {
+			if err := updater.DownloadToFileContext(cmd.Context(), checksumAsset.BrowserDownloadURL, checksumPath, 1<<20); err != nil {
 				return err
 			}
 

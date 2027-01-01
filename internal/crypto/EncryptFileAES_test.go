@@ -2,6 +2,7 @@ package crypto
 
 import (
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -69,7 +70,7 @@ func TestEncryptFileAESFailurePreservesPreviousPair(t *testing.T) {
 	}
 
 	missingSource := filepath.Join(root, "missing.txt")
-	gotEnc, gotKey, err := EncryptFileAES(missingSource, make([]byte, 32), outDir)
+	gotEnc, gotKey, err := EncryptFileAESWithOverwrite(missingSource, make([]byte, 32), outDir, true)
 	if err == nil {
 		t.Fatal("EncryptFileAES should fail for missing input")
 	}
@@ -127,7 +128,7 @@ func TestEncryptFileAESSafelyReplacesExistingPair(t *testing.T) {
 	for i := range key {
 		key[i] = byte(i)
 	}
-	gotEnc, gotKey, err := EncryptFileAES(source, key, outDir)
+	gotEnc, gotKey, err := EncryptFileAESWithOverwrite(source, key, outDir, true)
 	if err != nil {
 		t.Fatalf("EncryptFileAES replacement failed: %v", err)
 	}
@@ -170,6 +171,111 @@ func TestEncryptFileAESSafelyReplacesExistingPair(t *testing.T) {
 		if len(matches) != 0 {
 			t.Fatalf("temporary files remain for %s: %v", pattern, matches)
 		}
+	}
+}
+
+func TestEncryptFileAESRefusesCollisionAndExplicitlyOverwrites(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "secret.txt")
+	outDir := filepath.Join(root, "encrypted")
+	if err := os.MkdirAll(outDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(source, []byte("new content"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	encPath := filepath.Join(outDir, "secret.txt.enc")
+	sidecarPath := CipherKeySidecarPath(encPath)
+	if err := os.WriteFile(encPath, []byte("old ciphertext"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sidecarPath, []byte("old sidecar"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	key := make([]byte, 32)
+	if _, _, err := EncryptFileAES(source, key, outDir); err == nil {
+		t.Fatal("encryption unexpectedly overwrote an existing pair")
+	}
+	gotCiphertext, err := os.ReadFile(encPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotSidecar, err := os.ReadFile(sidecarPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotCiphertext) != "old ciphertext" || string(gotSidecar) != "old sidecar" {
+		t.Fatalf("collision changed existing pair: ciphertext=%q sidecar=%q", gotCiphertext, gotSidecar)
+	}
+	if _, _, err := EncryptFileAESWithOverwrite(source, key, outDir, true); err != nil {
+		t.Fatalf("explicit overwrite failed: %v", err)
+	}
+	gotCiphertext, err = os.ReadFile(encPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotCiphertext) == "old ciphertext" || len(gotCiphertext) == 0 {
+		t.Fatal("explicit overwrite did not publish ciphertext")
+	}
+}
+
+func TestEncryptFileAESRefusesSymlinkDestination(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "secret.txt")
+	outDir := filepath.Join(root, "encrypted")
+	if err := os.MkdirAll(outDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(source, []byte("new content"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(root, "outside.txt")
+	if err := os.WriteFile(target, []byte("preserve"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(outDir, "secret.txt.enc")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+	if _, _, err := EncryptFileAESWithOverwrite(source, make([]byte, 32), outDir, true); err == nil {
+		t.Fatal("encryption unexpectedly replaced a symlink destination")
+	}
+	got, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "preserve" {
+		t.Fatalf("symlink target changed: %q", got)
+	}
+}
+
+func TestEncryptFileAESDoesNotOverwriteLegacyKeyMirrorWithoutForce(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "secret.txt")
+	outDir := filepath.Join(root, "encrypted")
+	if err := os.MkdirAll(outDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(source, []byte("content"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	legacyKey := filepath.Join(outDir, "key.txt")
+	if err := os.WriteFile(legacyKey, []byte("preserve existing key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	encPath, keyPath, err := EncryptFileAES(source, make([]byte, 32), outDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if keyPath != CipherKeySidecarPath(encPath) {
+		t.Fatalf("key path = %q, want per-cipher sidecar %q", keyPath, CipherKeySidecarPath(encPath))
+	}
+	got, err := os.ReadFile(legacyKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "preserve existing key" {
+		t.Fatalf("legacy key mirror was overwritten: %q", got)
 	}
 }
 
@@ -251,6 +357,52 @@ func TestPublishEncryptedPairRejectsNonRegularDestination(t *testing.T) {
 	for _, temp := range []string{cipherTemp, keyTemp} {
 		if _, err := os.Stat(temp); !os.IsNotExist(err) {
 			t.Fatalf("temporary file was not cleaned: %s", temp)
+		}
+	}
+}
+
+func TestPublishEncryptedPairRollsBackFailureBetweenCipherAndKey(t *testing.T) {
+	root := t.TempDir()
+	encPath := filepath.Join(root, "cipher.enc")
+	keyPath := filepath.Join(root, "key.txt")
+	cipherTemp := filepath.Join(root, "cipher.tmp")
+	keyTemp := filepath.Join(root, "key.tmp")
+	for path, data := range map[string]string{
+		encPath: "old ciphertext", keyPath: "old key",
+		cipherTemp: "new ciphertext", keyTemp: "new key",
+	} {
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantErr := errors.New("simulated key publication failure")
+	calls := 0
+	err := publishEncryptedPairWithPublisher(cipherTemp, keyTemp, encPath, keyPath, func(src, dst string) error {
+		calls++
+		if calls == 2 {
+			return wantErr
+		}
+		return replaceEncryptedFile(src, dst)
+	})
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("publish error = %v, want %v", err, wantErr)
+	}
+	for path, want := range map[string]string{encPath: "old ciphertext", keyPath: "old key"} {
+		got, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != want {
+			t.Errorf("%s = %q, want %q", path, got, want)
+		}
+	}
+	for _, pattern := range []string{"*.tmp", ".cmdr-backup-*.tmp"} {
+		matches, err := filepath.Glob(filepath.Join(root, pattern))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(matches) != 0 {
+			t.Errorf("temporary files remain for %s: %v", pattern, matches)
 		}
 	}
 }

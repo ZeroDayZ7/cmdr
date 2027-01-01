@@ -142,8 +142,8 @@ staticcheck:
 modernize:
 	$(GO) run golang.org/x/tools/go/analysis/passes/modernize/cmd/modernize@latest ./...
 
-check: fmt-check vet lint
-checkk: fmt-check vet test lint
+check: fmt-check vet test lint
+checkk: fmt-check vet lint
 
 build build-local:
 	@command -v $(GO) >/dev/null 2>&1 || { echo 'Error: Go is not available in PATH.' >&2; exit 1; }

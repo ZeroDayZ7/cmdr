@@ -30,24 +30,31 @@ func NewKillPortCmd() *cobra.Command {
 				}
 			}
 
-			pid, err := utils.GetPIDByPort(port)
-			if err != nil || pid == "" {
+			pids, err := utils.GetPIDsByPort(port)
+			if err != nil {
+				return fmt.Errorf("find listeners for port %d: %w", port, err)
+			}
+			if len(pids) == 0 {
 				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "No process is using port %d\n", port); err != nil {
 					return fmt.Errorf("write killport status: %w", err)
 				}
 				return nil
 			}
 
-			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Process using port %d: PID=%s\n", port, pid); err != nil {
-				return fmt.Errorf("write killport status: %w", err)
-			}
-			if err := utils.ShowProcessInfoWithStreams(pid, runtime.GOOS, cmd.OutOrStdout()); err != nil {
-				return fmt.Errorf("show process information: %w", err)
+			for _, pid := range pids {
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Process listening on port %d: PID=%s\n", port, pid); err != nil {
+					return fmt.Errorf("write killport status: %w", err)
+				}
+				if err := utils.ShowProcessInfoWithStreams(pid, runtime.GOOS, cmd.OutOrStdout()); err != nil {
+					return fmt.Errorf("show process information for PID %s: %w", pid, err)
+				}
 			}
 			confirmationReader := bufio.NewReader(cmd.InOrStdin())
-			if force || utils.AskConfirmationWithStreams("Do you want to terminate this process?", confirmationReader, cmd.OutOrStdout()) {
-				if err := utils.TerminateProcessWithStreams(pid, runtime.GOOS, cmd.OutOrStdout()); err != nil {
-					return err
+			if force || utils.AskConfirmationWithStreams("Do you want to terminate these processes?", confirmationReader, cmd.OutOrStdout()) {
+				for _, pid := range pids {
+					if err := utils.TerminateProcessWithStreams(pid, runtime.GOOS, cmd.OutOrStdout()); err != nil {
+						return err
+					}
 				}
 			} else {
 				if _, err := fmt.Fprintln(cmd.OutOrStdout(), "Process left running."); err != nil {

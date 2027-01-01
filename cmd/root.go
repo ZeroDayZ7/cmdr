@@ -6,6 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/zerodayz7/cmdr/cmd/assets"
+	bookcmd "github.com/zerodayz7/cmdr/cmd/book"
 	"github.com/zerodayz7/cmdr/cmd/bootstrap"
 	"github.com/zerodayz7/cmdr/cmd/crypto"
 	"github.com/zerodayz7/cmdr/cmd/general"
@@ -57,9 +58,13 @@ func init() {
 	})
 
 	rootCmd.AddCommand(
+		NewConfigCmd(),
 		NewDoctorCmd(),
 		NewUpdateCmd(),
 		NewUpdateHelperCmd(),
+		NewPDFCmd(),
+		bookcmd.NewBuildCmd(),
+		bookcmd.NewBookCmd(),
 		assets.NewAssetsCmd(),
 		bootstrap.NewBootstrapCmd(),
 		crypto.NewCmd(),               // crypto
@@ -77,6 +82,7 @@ func init() {
 		system.NewChecksumCmd(l),      // checksum
 		system.NewKillPortCmd(),       // killport
 		system.NewKillProcessCmd(),    // killprocess
+		system.NewSystemCmd(),         // system
 		newCustomCmd(),
 	)
 	registerCustomCommands(rootCmd)

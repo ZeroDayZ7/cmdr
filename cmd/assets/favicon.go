@@ -51,8 +51,8 @@ func NewFaviconCmd() *cobra.Command {
 					finalSizes = favicon.DefaultSizes()
 				}
 			}
-			if !overwrite && cfg.Defaults.Overwrite {
-				overwrite = true
+			if !cmd.Flags().Changed("overwrite") {
+				overwrite = cfg.Defaults.Overwrite
 			}
 			preserveTransparency := true
 			if preset, ok := cfg.Presets["favicon"]; ok {

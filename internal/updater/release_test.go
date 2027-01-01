@@ -1,9 +1,12 @@
 package updater
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestParseVersion(t *testing.T) {
@@ -94,6 +97,40 @@ func TestFetchLatestReleaseRejectsDraftPrereleaseAndHTTPError(t *testing.T) {
 	defer server.Close()
 	if _, err := FetchLatestRelease(server.URL, false); err == nil {
 		t.Fatal("expected HTTP 403 error")
+	}
+}
+
+func TestFetchLatestReleaseUsesCallerContextForResponseBody(t *testing.T) {
+	started := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("partial"))
+		w.(http.Flusher).Flush()
+		close(started)
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	result := make(chan error, 1)
+	go func() {
+		_, err := FetchLatestReleaseContext(ctx, server.URL, false)
+		result <- err
+	}()
+	select {
+	case <-started:
+		cancel()
+	case <-time.After(2 * time.Second):
+		cancel()
+		t.Fatal("release request did not start reading response body")
+	}
+	select {
+	case err := <-result:
+		if err == nil || !errors.Is(err, context.Canceled) {
+			t.Fatalf("release context error = %v, want context canceled", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("release request did not stop after context cancellation")
 	}
 }
 
