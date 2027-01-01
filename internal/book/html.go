@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"html"
-	"math"
 	"mime"
 	"net/url"
 	"os"
@@ -23,7 +22,7 @@ import (
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
-	"github.com/zerodayz7/cmdr/internal/globalconfig"
+	"github.com/zerodayz7/cmdr/internal/pdfstyle"
 )
 
 type Heading struct {
@@ -220,7 +219,7 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 		return nil, result, err
 	}
 	combinedCSS := highlightCSS.String() + "\n" + styles + "\n" + typographyCSS + "\n" + paginationCSS + "\n" + pageCSS
-	if err := validateEmbeddedCSS([]byte(combinedCSS)); err != nil {
+	if err := pdfstyle.ValidateEmbeddedCSS([]byte(combinedCSS)); err != nil {
 		return nil, result, fmt.Errorf("generated CSS: %w", err)
 	}
 	var out strings.Builder
@@ -257,221 +256,6 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 	out.WriteString(body.String())
 	out.WriteString("</main>\n</body>\n</html>\n")
 	return []byte(out.String()), result, nil
-}
-
-func RenderMarkdownHTML(markdownPath string) ([]byte, error) {
-	return RenderMarkdownHTMLWithThemeAndImageFitAndMargin(markdownPath, "technical", "", -1)
-}
-
-// RenderMarkdownHTMLWithTheme renders one Markdown document using a built-in publication profile,
-// the quick-export profile, or a CSS file relative to the Markdown document.
-func RenderMarkdownHTMLWithTheme(markdownPath, theme string) ([]byte, error) {
-	return RenderMarkdownHTMLWithThemeAndImageFitAndMargin(markdownPath, theme, "", -1)
-}
-
-// RenderMarkdownHTMLWithThemeAndImageFit renders a standalone Markdown document and optionally
-// applies an explicit full-page image layout. An empty imageFit preserves standard Markdown layout.
-func RenderMarkdownHTMLWithThemeAndImageFit(markdownPath, theme, imageFit string) ([]byte, error) {
-	return RenderMarkdownHTMLWithThemeAndImageFitAndMargin(markdownPath, theme, imageFit, -1)
-}
-
-// RenderMarkdownHTMLWithThemeAndImageFitAndMargin renders one standalone Markdown document.
-// A negative margin value means that no margin override is applied.
-func RenderMarkdownHTMLWithThemeAndImageFitAndMargin(markdownPath, theme, imageFit string, marginMM float64) ([]byte, error) {
-	if math.IsNaN(marginMM) || math.IsInf(marginMM, 0) {
-		return nil, fmt.Errorf("margin must be a finite number of millimeters")
-	}
-	if marginMM < 0 && marginMM != -1 {
-		return nil, fmt.Errorf("margin must be non-negative")
-	}
-	if marginMM >= 0 && marginMM > 100 {
-		return nil, fmt.Errorf("margin %.6g mm is too large (maximum 100 mm)", marginMM)
-	}
-	imageFit = strings.ToLower(strings.TrimSpace(imageFit))
-	if imageFit != "" && imageFit != "cover" && imageFit != "contain" {
-		return nil, fmt.Errorf("unsupported image fit %q (choose cover or contain)", imageFit)
-	}
-	absPath, err := filepath.Abs(markdownPath)
-	if err != nil {
-		return nil, fmt.Errorf("resolve Markdown path: %w", err)
-	}
-	info, err := os.Stat(absPath)
-	if err != nil {
-		return nil, fmt.Errorf("access Markdown file: %w", err)
-	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("markdown path is not a regular file: %s", absPath)
-	}
-	if !strings.EqualFold(filepath.Ext(absPath), ".md") {
-		return nil, fmt.Errorf("markdown input must end with .md: %s", absPath)
-	}
-	source, err := os.ReadFile(absPath)
-	if err != nil {
-		return nil, fmt.Errorf("read Markdown file: %w", err)
-	}
-	var highlightCSS bytes.Buffer
-	markdown := goldmark.New(
-		goldmark.WithExtensions(extension.GFM, extension.Footnote, highlighting.NewHighlighting(
-			highlighting.WithStyle("github"),
-			highlighting.WithGuessLanguage(false),
-			highlighting.WithFormatOptions(chromahtml.WithClasses(true)),
-			highlighting.WithCSSWriter(&highlightCSS),
-		)),
-		goldmark.WithParserOptions(parser.WithAttribute()),
-	)
-	document := markdown.Parser().Parse(text.NewReader(source))
-	if err := ast.Walk(document, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
-		if !entering {
-			return ast.WalkContinue, nil
-		}
-		image, ok := node.(*ast.Image)
-		if !ok {
-			return ast.WalkContinue, nil
-		}
-		resolved, resolveErr := embedStandaloneImage(absPath, string(image.Destination))
-		if resolveErr != nil {
-			return ast.WalkStop, resolveErr
-		}
-		image.Destination = []byte(resolved)
-		return ast.WalkContinue, nil
-	}); err != nil {
-		return nil, fmt.Errorf("process standalone Markdown: %w", err)
-	}
-	var body bytes.Buffer
-	if err := markdown.Renderer().Render(&body, source, document); err != nil {
-		return nil, fmt.Errorf("render standalone Markdown: %w", err)
-	}
-	title := strings.TrimSuffix(filepath.Base(absPath), filepath.Ext(absPath))
-	themeCSS, err := standaloneThemeCSS(filepath.Dir(absPath), theme)
-	if err != nil {
-		return nil, err
-	}
-	css := highlightCSS.String() + "\n" + baseProfileCSSTemplate + "\n" + "@page { size: A4 portrait; margin: 20mm; }\n@media print { html, body { background: #fff; } body { max-width: none; margin: 0; padding: 0; } }\n" + themeCSS
-	switch imageFit {
-	case "":
-		css += `
-@media print {
-  img { max-width: 100% !important; max-height: 257mm !important; width: auto !important; height: auto !important; object-fit: contain; margin: 1em auto !important; break-inside: avoid-page !important; page-break-inside: avoid !important; }
-  figure { break-inside: avoid-page !important; page-break-inside: avoid !important; }
-}
-`
-	case "cover":
-		css += `
-@page { size: A4 portrait; margin: 0 !important; }
-@media print {
-  html, body, main { width: 210mm !important; height: 297mm !important; max-width: none !important; max-height: none !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; background: #fff !important; }
-  body > main > p { width: 210mm !important; height: 297mm !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; break-after: page; page-break-after: always; }
-  body > main > p:last-child { break-after: auto; page-break-after: auto; }
-  body > main > p > img { width: 210mm !important; height: 297mm !important; max-width: none !important; max-height: none !important; margin: 0 !important; padding: 0 !important; display: block !important; object-fit: cover !important; object-position: center !important; break-inside: avoid !important; page-break-inside: avoid !important; }
-}
-`
-	case "contain":
-		pageMarginMM := float64(0)
-		if marginMM >= 0 {
-			pageMarginMM = marginMM
-		}
-		contentWidthMM := 210 - 2*pageMarginMM
-		contentHeightMM := 297 - 2*pageMarginMM
-		css += fmt.Sprintf(`
-@page { size: A4 portrait; margin: %gmm !important; }
-@media print {
-  html, body, main { width: %gmm !important; height: %gmm !important; max-width: none !important; max-height: none !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; background: #fff !important; }
-  body > main > p { width: %gmm !important; height: %gmm !important; margin: 0 !important; padding: 0 !important; display: flex !important; align-items: center !important; justify-content: center !important; overflow: hidden !important; break-after: page; page-break-after: always; }
-  body > main > p:last-child { break-after: auto; page-break-after: auto; }
-  body > main > p > img { width: %gmm !important; height: %gmm !important; max-width: %gmm !important; max-height: %gmm !important; margin: 0 !important; padding: 0 !important; display: block !important; object-fit: contain !important; object-position: center !important; break-inside: avoid !important; page-break-inside: avoid !important; }
-}
-`, pageMarginMM, contentWidthMM, contentHeightMM, contentWidthMM, contentHeightMM, contentWidthMM, contentHeightMM, contentWidthMM, contentHeightMM)
-	}
-	if imageFit == "" && marginMM >= 0 {
-		css += fmt.Sprintf("\n@page { size: A4 portrait; margin: %gmm !important; }\n", marginMM)
-	}
-	if err := validateEmbeddedCSS([]byte(css)); err != nil {
-		return nil, fmt.Errorf("standalone HTML CSS: %w", err)
-	}
-	var out strings.Builder
-	fmt.Fprintf(&out, "<!doctype html><html lang=\"pl-PL\"><head><meta charset=\"utf-8\"><title>%s</title><style>%s</style></head><body><main>", html.EscapeString(title), css)
-	out.Write(body.Bytes())
-	out.WriteString("</main></body></html>")
-	return []byte(out.String()), nil
-}
-
-func standaloneThemeCSS(documentDir, theme string) (string, error) {
-	theme = strings.TrimSpace(theme)
-	if theme == "" || strings.EqualFold(theme, "quick") {
-		config, err := globalconfig.LoadQuickConfig(quickProfileCSSTemplate)
-		if err != nil {
-			return "", err
-		}
-		if theme == "" {
-			theme = config.Theme
-		}
-		if strings.EqualFold(theme, "quick") {
-			content, err := embedCSSResources(documentDir, filepath.Dir(config.CSSPath), config.CSS)
-			if err != nil {
-				return "", fmt.Errorf("quick PDF CSS %s: %w", config.CSSPath, err)
-			}
-			return string(content), nil
-		}
-	}
-	if profile := normalizePublicationProfile(theme); profile != "" {
-		return publicationProfileCSS(profile), nil
-	}
-	if filepath.Ext(theme) == "" {
-		return "", fmt.Errorf("unknown PDF theme %q (choose quick, technical, academic, history, classic, modern, or a CSS file)", theme)
-	}
-	cssPath := theme
-	if !filepath.IsAbs(cssPath) {
-		cssPath = filepath.Join(documentDir, cssPath)
-	}
-	relative, err := filepath.Rel(documentDir, cssPath)
-	if err != nil {
-		return "", fmt.Errorf("resolve PDF theme stylesheet: %w", err)
-	}
-	cssPath, err = projectPath(documentDir, filepath.ToSlash(relative))
-	if err != nil {
-		return "", fmt.Errorf("PDF theme stylesheet: %w", err)
-	}
-	content, err := os.ReadFile(cssPath)
-	if err != nil {
-		return "", fmt.Errorf("read PDF theme stylesheet %s: %w", theme, err)
-	}
-	content, err = embedCSSResources(documentDir, filepath.Dir(cssPath), content)
-	if err != nil {
-		return "", fmt.Errorf("PDF theme stylesheet %s: %w", theme, err)
-	}
-	return string(content), nil
-}
-
-func embedStandaloneImage(markdownPath, destination string) (string, error) {
-	parsed, err := url.Parse(destination)
-	if err != nil {
-		return "", fmt.Errorf("invalid image reference %q: %w", destination, err)
-	}
-	if parsed.Scheme != "" || strings.HasPrefix(destination, "//") {
-		return "", fmt.Errorf("external image references are not allowed: %s", destination)
-	}
-	name, err := url.PathUnescape(parsed.Path)
-	if err != nil {
-		return "", fmt.Errorf("invalid image path %q: %w", destination, err)
-	}
-	path := filepath.Clean(filepath.Join(filepath.Dir(markdownPath), filepath.FromSlash(strings.ReplaceAll(name, `\\`, "/"))))
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return "", fmt.Errorf("read image %q: %w", destination, err)
-	}
-	ext := strings.ToLower(filepath.Ext(path))
-	switch ext {
-	case ".png":
-		return "data:image/png;base64," + base64.StdEncoding.EncodeToString(data), nil
-	case ".jpg", ".jpeg":
-		return "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(data), nil
-	case ".svg":
-		return "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(data), nil
-	case ".webp":
-		return "data:image/webp;base64," + base64.StdEncoding.EncodeToString(data), nil
-	default:
-		return "", fmt.Errorf("unsupported image format %q", ext)
-	}
 }
 
 func resolveImage(root, markdownPath, destination string) (string, error) {
@@ -518,7 +302,7 @@ func loadStyles(project *Project, themeOverride string) (string, int, error) {
 	basePath := filepath.Join(project.Root, "styles", "base.css")
 	baseLoaded := false
 	if data, err := os.ReadFile(basePath); err == nil {
-		if err := validateEmbeddedCSS(data); err != nil {
+		if err := pdfstyle.ValidateEmbeddedCSS(data); err != nil {
 			return "", 0, fmt.Errorf("stylesheet styles/base.css: %w", err)
 		}
 		fmt.Fprintf(&result, "\n/* styles/base.css */\n")
@@ -529,7 +313,7 @@ func loadStyles(project *Project, themeOverride string) (string, int, error) {
 		return "", 0, fmt.Errorf("read stylesheet styles/base.css: %w", err)
 	}
 	if !baseLoaded {
-		result.WriteString(baseProfileCSSTemplate)
+		result.WriteString(pdfstyle.BaseProfileCSS)
 	}
 
 	styles := make([]string, 0, len(project.Manifest.Styles)+1)
@@ -553,7 +337,7 @@ func loadStyles(project *Project, themeOverride string) (string, int, error) {
 			return "", 0, fmt.Errorf("read publication profile %s: %w", theme, err)
 		} else {
 			fmt.Fprintf(&result, "\n/* built-in profile: %s */\n", profileName)
-			result.WriteString(publicationProfileCSS(profileName))
+			result.WriteString(pdfstyle.PublicationProfileCSS(profileName))
 			result.WriteByte('\n')
 			profileLoaded = true
 		}
@@ -571,7 +355,7 @@ func loadStyles(project *Project, themeOverride string) (string, int, error) {
 		profileLoaded = true
 	}
 	if !profileLoaded {
-		profileCSS := publicationProfileCSS("technical")
+		profileCSS := pdfstyle.PublicationProfileCSS("technical")
 		result.WriteString(profileCSS)
 	}
 	styles = append(styles, project.Manifest.Styles...)
@@ -584,10 +368,10 @@ func loadStyles(project *Project, themeOverride string) (string, int, error) {
 		if err != nil {
 			return "", 0, fmt.Errorf("read stylesheet %s: %w", name, err)
 		}
-		if err := validateEmbeddedCSS(content); err != nil {
+		if err := pdfstyle.ValidateEmbeddedCSS(content); err != nil {
 			return "", 0, fmt.Errorf("stylesheet %s: %w", name, err)
 		}
-		content, err = embedCSSResources(project.Root, filepath.Dir(path), content)
+		content, err = pdfstyle.EmbedCSSResources(project.Root, filepath.Dir(path), content)
 		if err != nil {
 			return "", 0, fmt.Errorf("stylesheet %s: %w", name, err)
 		}
@@ -596,206 +380,6 @@ func loadStyles(project *Project, themeOverride string) (string, int, error) {
 		result.WriteByte('\n')
 	}
 	return result.String(), len(styles), nil
-}
-
-func validateEmbeddedCSS(css []byte) error {
-	lower := strings.ToLower(string(css))
-	if strings.Contains(lower, "</style") {
-		return fmt.Errorf("CSS must not contain a closing style element")
-	}
-	for i := 0; i < len(css); {
-		if css[i] == '/' && i+1 < len(css) && css[i+1] == '*' {
-			if end := cssCommentEnd(css, i+2); end >= 0 {
-				i = end
-				continue
-			}
-			return fmt.Errorf("unterminated CSS comment")
-		}
-		if css[i] == '\'' || css[i] == '"' {
-			end, ok := cssStringEnd(css, i)
-			if !ok {
-				return fmt.Errorf("unterminated CSS string")
-			}
-			i = end
-			continue
-		}
-		if hasCSSIdentifier(css, i, "@import") {
-			return fmt.Errorf("@import is not allowed; combine stylesheets into project-local CSS")
-		}
-		if hasCSSIdentifier(css, i, "url(") {
-			end, value, ok := cssURLAt(css, i)
-			if !ok {
-				return fmt.Errorf("malformed CSS url() resource")
-			}
-			if err := validateCSSResource(value); err != nil {
-				return err
-			}
-			i = end
-			continue
-		}
-		i++
-	}
-	return nil
-}
-
-func cssCommentEnd(css []byte, start int) int {
-	for i := start; i+1 < len(css); i++ {
-		if css[i] == '*' && css[i+1] == '/' {
-			return i + 2
-		}
-	}
-	return -1
-}
-
-func cssStringEnd(css []byte, start int) (int, bool) {
-	quote := css[start]
-	escaped := false
-	for i := start + 1; i < len(css); i++ {
-		if escaped {
-			escaped = false
-			continue
-		}
-		if css[i] == '\\' {
-			escaped = true
-			continue
-		}
-		if css[i] == quote {
-			return i + 1, true
-		}
-	}
-	return start, false
-}
-
-func hasCSSIdentifier(css []byte, start int, ident string) bool {
-	if start+len(ident) > len(css) {
-		return false
-	}
-	if !strings.EqualFold(string(css[start:start+len(ident)]), ident) {
-		return false
-	}
-	if start > 0 {
-		previous := css[start-1]
-		if (previous >= 'a' && previous <= 'z') || (previous >= 'A' && previous <= 'Z') || (previous >= '0' && previous <= '9') || previous == '-' || previous == '_' {
-			return false
-		}
-	}
-	return true
-}
-
-func cssURLAt(css []byte, start int) (int, string, bool) {
-	i := start + len("url(")
-	for i < len(css) {
-		if css[i] == '\'' || css[i] == '"' {
-			end, ok := cssStringEnd(css, i)
-			if !ok {
-				return start, "", false
-			}
-			i = end
-			continue
-		}
-		if css[i] == ')' {
-			value := strings.TrimSpace(string(css[start+len("url(") : i]))
-			if len(value) >= 2 && ((value[0] == '\'' && value[len(value)-1] == '\'') || (value[0] == '"' && value[len(value)-1] == '"')) {
-				value = value[1 : len(value)-1]
-			}
-			return i + 1, strings.TrimSpace(value), true
-		}
-		i++
-	}
-	return start, "", false
-}
-
-func validateCSSResource(value string) error {
-	if value == "" {
-		return fmt.Errorf("CSS url() resource must not be empty")
-	}
-	if strings.HasPrefix(value, "#") {
-		return nil
-	}
-	if strings.HasPrefix(value, "data:font/ttf;base64,") || strings.HasPrefix(value, "data:font/otf;base64,") {
-		return nil
-	}
-	parsed, err := url.Parse(value)
-	if err != nil {
-		return fmt.Errorf("invalid CSS resource %q: %w", value, err)
-	}
-	if parsed.Scheme != "" || strings.HasPrefix(value, "//") {
-		return fmt.Errorf("external CSS resource is not allowed: %s", value)
-	}
-	return nil
-}
-
-func embedCSSResources(root, base string, css []byte) ([]byte, error) {
-	if err := validateEmbeddedCSS(css); err != nil {
-		return nil, err
-	}
-	var out bytes.Buffer
-	last := 0
-	for i := 0; i < len(css); {
-		if css[i] == '/' && i+1 < len(css) && css[i+1] == '*' {
-			end := cssCommentEnd(css, i+2)
-			if end < 0 {
-				return nil, fmt.Errorf("unterminated CSS comment")
-			}
-			i = end
-			continue
-		}
-		if css[i] == '\'' || css[i] == '"' {
-			end, ok := cssStringEnd(css, i)
-			if !ok {
-				return nil, fmt.Errorf("unterminated CSS string")
-			}
-			i = end
-			continue
-		}
-		if !hasCSSIdentifier(css, i, "url(") {
-			i++
-			continue
-		}
-		end, value, ok := cssURLAt(css, i)
-		if !ok {
-			return nil, fmt.Errorf("malformed CSS url() resource")
-		}
-		if strings.HasPrefix(value, "#") {
-			i = end
-			continue
-		}
-		if strings.HasPrefix(value, "data:font/ttf;base64,") || strings.HasPrefix(value, "data:font/otf;base64,") {
-			i = end
-			continue
-		}
-		parsed, err := url.Parse(value)
-		if err != nil {
-			return nil, fmt.Errorf("invalid CSS resource %q: %w", value, err)
-		}
-		name, err := url.PathUnescape(parsed.Path)
-		if err != nil {
-			return nil, fmt.Errorf("invalid CSS resource path %q: %w", value, err)
-		}
-		path := filepath.Clean(filepath.Join(base, filepath.FromSlash(strings.ReplaceAll(name, `\`, "/"))))
-		relative, err := filepath.Rel(root, path)
-		if err != nil {
-			return nil, err
-		}
-		path, err = projectPath(root, filepath.ToSlash(relative))
-		if err != nil {
-			return nil, fmt.Errorf("CSS resource %q: %w", value, err)
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil, fmt.Errorf("missing CSS resource %q: %w", value, err)
-		}
-		mediaType := mime.TypeByExtension(filepath.Ext(path))
-		if mediaType == "" {
-			mediaType = "application/octet-stream"
-		}
-		out.Write(css[last:i])
-		fmt.Fprintf(&out, "url(data:%s;base64,%s)", mediaType, base64.StdEncoding.EncodeToString(data))
-		last = end
-		i = end
-	}
-	out.Write(css[last:])
-	return out.Bytes(), nil
 }
 
 func pageRules(format PageFormat) (string, error) {

@@ -9,6 +9,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/zerodayz7/cmdr/internal/pdf"
+	"github.com/zerodayz7/cmdr/internal/pdfstyle"
 )
 
 func TestSortMarkdownNamesNaturalNumeric(t *testing.T) {
@@ -154,7 +157,7 @@ func TestRenderEmbedsImagesAndBuildsHeadingTOC(t *testing.T) {
 
 func TestFindBrowserMissingIsActionable(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "not-a-browser")
-	_, err := FindBrowser(missing)
+	_, err := pdf.FindBrowser(missing)
 	if err == nil || !strings.Contains(err.Error(), "invalid browser from --browser") || !strings.Contains(err.Error(), "valid executable path") {
 		t.Fatalf("expected invalid browser path guidance, got %v", err)
 	}
@@ -204,7 +207,7 @@ func TestExternalResourcesAndUnsafeCSSAreRejected(t *testing.T) {
 		"protocol-font": "@font-face { src: url(//example.com/font.woff2) }",
 	} {
 		t.Run(name, func(t *testing.T) {
-			if err := validateEmbeddedCSS([]byte(css)); err == nil {
+			if err := pdfstyle.ValidateEmbeddedCSS([]byte(css)); err == nil {
 				t.Fatalf("unsafe CSS was accepted: %s", css)
 			}
 		})
@@ -232,7 +235,7 @@ func TestProjectPathRejectsTraversalAndSymlinks(t *testing.T) {
 func TestLocalFileURLEscapesSpecialCharacters(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "book #1.html")
 	writeFile(t, path, "<html></html>")
-	got, err := localFileURL(path)
+	got, err := pdf.LocalFileURL(path)
 	if err != nil {
 		t.Fatal(err)
 	}

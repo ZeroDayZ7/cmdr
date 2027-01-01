@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/zerodayz7/cmdr/internal/globalconfig"
+	"github.com/zerodayz7/cmdr/internal/quickpdf"
 )
 
 func TestParseBuildMode(t *testing.T) {
@@ -80,7 +81,7 @@ func TestStandaloneMarkdownRender(t *testing.T) {
 	dir := t.TempDir()
 	md := filepath.Join(dir, "polski.md")
 	writeFile(t, md, "# Zażółć gęślą jaźń\n\nZwykły dokument.\n")
-	html, err := RenderMarkdownHTML(md)
+	html, err := quickpdf.RenderMarkdownHTML(md)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +101,7 @@ func TestQuickPDFThemeRendersMarkdownAndPrintStyles(t *testing.T) {
 	md := filepath.Join(dir, "quick.md")
 	writeFile(t, md, "# Zażółć gęślą jaźń\n\n## Sekcja\n\nTekst `cmdr pdf` oraz **pogrubienie** i [link](https://example.com).\n\n### Kod\n\n```go\nfunc main() {\n\tprintln(\"Cześć\")\n}\n```\n\n#### Poziom czwarty\n\n##### Poziom piąty\n\n###### Poziom szósty\n\n- pierwszy\n- drugi\n\n1. pierwszy\n2. drugi\n\n| Kolumna | Wartość |\n| --- | --- |\n| polska | Łódź |\n\n> Cytat techniczny\n\n---\n")
 
-	html, err := RenderMarkdownHTMLWithTheme(md, "")
+	html, err := quickpdf.RenderMarkdownHTMLWithTheme(md, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,11 +128,11 @@ func TestStandalonePDFThemeSelectionDoesNotChangeBookProfiles(t *testing.T) {
 	dir := t.TempDir()
 	md := filepath.Join(dir, "themes.md")
 	writeFile(t, md, "# Motywy\n\nKod `inline`.\n")
-	quick, err := RenderMarkdownHTMLWithTheme(md, "quick")
+	quick, err := quickpdf.RenderMarkdownHTMLWithTheme(md, "quick")
 	if err != nil {
 		t.Fatal(err)
 	}
-	technical, err := RenderMarkdownHTMLWithTheme(md, "technical")
+	technical, err := quickpdf.RenderMarkdownHTMLWithTheme(md, "technical")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +143,7 @@ func TestStandalonePDFThemeSelectionDoesNotChangeBookProfiles(t *testing.T) {
 		t.Fatal("quick export did not use its isolated stylesheet")
 	}
 	for _, profile := range []string{"academic", "history", "classic", "modern"} {
-		if _, err := RenderMarkdownHTMLWithTheme(md, profile); err != nil {
+		if _, err := quickpdf.RenderMarkdownHTMLWithTheme(md, profile); err != nil {
 			t.Errorf("theme %q: %v", profile, err)
 		}
 	}
@@ -153,7 +154,7 @@ func TestStandaloneMarkdownEmbedsLocalImage(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "small.png"), string([]byte{0x89, 'P', 'N', 'G'}))
 	md := filepath.Join(dir, "image.md")
 	writeFile(t, md, "![small](small.png)")
-	html, err := RenderMarkdownHTML(md)
+	html, err := quickpdf.RenderMarkdownHTML(md)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +200,7 @@ func TestStandaloneImageFitCSSModes(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "wide.png"), string([]byte{0x89, 'P', 'N', 'G'}))
 
 	for _, fit := range []string{"", "cover", "contain"} {
-		html, err := RenderMarkdownHTMLWithThemeAndImageFit(md, "quick", fit)
+		html, err := quickpdf.RenderMarkdownHTMLWithThemeAndImageFit(md, "quick", fit)
 		if err != nil {
 			t.Fatalf("image fit %q: %v", fit, err)
 		}
@@ -219,7 +220,7 @@ func TestStandaloneImageFitCSSModes(t *testing.T) {
 			}
 		}
 	}
-	if _, err := RenderMarkdownHTMLWithThemeAndImageFit(md, "quick", "fill"); err == nil {
+	if _, err := quickpdf.RenderMarkdownHTMLWithThemeAndImageFit(md, "quick", "fill"); err == nil {
 		t.Fatal("unsupported image fit was accepted")
 	}
 }
@@ -229,7 +230,7 @@ func TestStandalonePDFMarginCSS(t *testing.T) {
 	md := filepath.Join(dir, "margin.md")
 	writeFile(t, md, "# Margines\n\nTekst dokumentu.")
 	for _, margin := range []float64{0, 10, 15} {
-		html, err := RenderMarkdownHTMLWithThemeAndImageFitAndMargin(md, "quick", "", margin)
+		html, err := quickpdf.RenderMarkdownHTMLWithThemeAndImageFitAndMargin(md, "quick", "", margin)
 		if err != nil {
 			t.Fatalf("margin %g: %v", margin, err)
 		}
@@ -237,21 +238,21 @@ func TestStandalonePDFMarginCSS(t *testing.T) {
 			t.Fatalf("margin %g mm was not applied", margin)
 		}
 	}
-	cover, err := RenderMarkdownHTMLWithThemeAndImageFitAndMargin(md, "quick", "cover", 20)
+	cover, err := quickpdf.RenderMarkdownHTMLWithThemeAndImageFitAndMargin(md, "quick", "cover", 20)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(cover), "@page { size: A4 portrait; margin: 0") {
 		t.Fatal("cover ignored margin precedence and was not full bleed")
 	}
-	defaultHTML, err := RenderMarkdownHTMLWithThemeAndImageFitAndMargin(md, "quick", "", -1)
+	defaultHTML, err := quickpdf.RenderMarkdownHTMLWithThemeAndImageFitAndMargin(md, "quick", "", -1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(defaultHTML), "@page { size: A4 portrait; margin: 20mm 18mm; }") {
 		t.Fatal("default quick PDF margins changed")
 	}
-	if _, err := RenderMarkdownHTMLWithThemeAndImageFitAndMargin(md, "quick", "", -2); err == nil {
+	if _, err := quickpdf.RenderMarkdownHTMLWithThemeAndImageFitAndMargin(md, "quick", "", -2); err == nil {
 		t.Fatal("negative margin was accepted")
 	}
 }
@@ -266,14 +267,14 @@ func TestExternalQuickCSSAndFallback(t *testing.T) {
 	md := filepath.Join(dir, "quick-external.md")
 	writeFile(t, md, "# Custom\n\nTekst.")
 
-	quickConfig, err := globalconfig.LoadQuickConfig(quickProfileCSSTemplate)
+	quickConfig, err := globalconfig.LoadQuickConfig(quickpdf.DefaultQuickCSS)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(quickConfig.CSSPath, []byte("/* user edit */\nbody { color: rgb(1, 2, 3); }\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	html, err := RenderMarkdownHTMLWithThemeAndImageFit(md, "quick", "")
+	html, err := quickpdf.RenderMarkdownHTMLWithThemeAndImageFit(md, "quick", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +287,7 @@ func TestExternalQuickCSSAndFallback(t *testing.T) {
 	if _, err := globalconfig.Set("quick.css.path", "quick/quick.css"); err != nil {
 		t.Fatal(err)
 	}
-	configuredTheme, err := RenderMarkdownHTMLWithThemeAndImageFit(md, "", "")
+	configuredTheme, err := quickpdf.RenderMarkdownHTMLWithThemeAndImageFit(md, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,11 +298,11 @@ func TestExternalQuickCSSAndFallback(t *testing.T) {
 	if _, err := globalconfig.Set("quick.css.path", "missing/does-not-exist.css"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := RenderMarkdownHTMLWithThemeAndImageFit(md, "quick", ""); err == nil || !strings.Contains(err.Error(), "configured Quick PDF CSS does not exist") {
+	if _, err := quickpdf.RenderMarkdownHTMLWithThemeAndImageFit(md, "quick", ""); err == nil || !strings.Contains(err.Error(), "configured Quick PDF CSS does not exist") {
 		t.Fatalf("missing external Quick CSS error=%v", err)
 	}
 
-	technical, err := RenderMarkdownHTMLWithTheme(md, "technical")
+	technical, err := quickpdf.RenderMarkdownHTMLWithTheme(md, "technical")
 	if err != nil {
 		t.Fatal(err)
 	}

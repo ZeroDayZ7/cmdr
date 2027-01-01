@@ -182,6 +182,27 @@ func TestLoadQuickConfigDefaultsAndPreservesUserFiles(t *testing.T) {
 	}
 }
 
+func TestLoadQuickConfigReadsOptionalBrowser(t *testing.T) {
+	setHome(t, t.TempDir())
+	path, err := QuickPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("theme: quick\nbrowser: /custom/chromium\ncss:\n  path: quick/quick.css\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadQuickConfig("body { color: red; }"); err != nil {
+		t.Fatal(err)
+	}
+	browser, err := Get("quick.browser")
+	if err != nil || browser != "/custom/chromium" {
+		t.Fatalf("Quick browser = %q, %v", browser, err)
+	}
+}
+
 func TestLoadQuickConfigRejectsInvalidConfiguration(t *testing.T) {
 	for _, content := range []string{
 		"theme: unknown\ncss:\n  path: quick/quick.css\n",

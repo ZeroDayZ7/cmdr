@@ -11,12 +11,10 @@ import (
 	"runtime"
 	"strings"
 	"time"
-
-	"github.com/zerodayz7/cmdr/internal/globalconfig"
 )
 
 const (
-	ChromiumInstallHelp = "install Google Chrome, Brave, Microsoft Edge, or Chromium and ensure it is on PATH, set `cmdr config set book.browser <path>`, or pass `--browser <path>`"
+	ChromiumInstallHelp = "install Google Chrome, Brave, Microsoft Edge, or Chromium and ensure it is on PATH, configure a browser path for the calling command, or pass `--browser <path>`"
 	BuildTimeout        = 4 * time.Minute
 )
 
@@ -33,7 +31,7 @@ func findBrowser(explicit, configured, chromeBin, pathValue, goos string, getenv
 		return validateOverride(explicit, "--browser", "pass a valid executable path", goos, pathValue)
 	}
 	if strings.TrimSpace(configured) != "" {
-		return validateOverride(configured, "book.browser", "run `cmdr config set book.browser <path>`", goos, pathValue)
+		return validateOverride(configured, "configured browser", "set a valid browser path for the calling command", goos, pathValue)
 	}
 	if strings.TrimSpace(chromeBin) != "" {
 		return validateOverride(chromeBin, "CHROME_BIN", "set CHROME_BIN to a valid executable path or unset it", goos, pathValue)
@@ -53,17 +51,6 @@ func findBrowser(explicit, configured, chromeBin, pathValue, goos string, getenv
 		}
 	}
 	return "", errors.New("no supported browser was found; " + ChromiumInstallHelp)
-}
-
-func FindConfiguredBrowser() (string, error) {
-	configured, err := globalconfig.Get("book.browser")
-	if errors.Is(err, globalconfig.ErrKeyNotFound) {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("load global browser configuration: %w", err)
-	}
-	return configured, nil
 }
 
 type browserFamily struct {
@@ -271,7 +258,7 @@ func PrintHTML(ctx context.Context, htmlPath, outputCandidate, explicitBrowser, 
 	return nil
 }
 
-func BuildHTMLContext(ctx context.Context, htmlPath, outputPath, explicitBrowser string, force bool) error {
+func BuildHTMLContext(ctx context.Context, htmlPath, outputPath, explicitBrowser, configuredBrowser string, force bool) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -280,11 +267,7 @@ func BuildHTMLContext(ctx context.Context, htmlPath, outputPath, explicitBrowser
 		ctx, cancel = context.WithTimeout(ctx, BuildTimeout)
 		defer cancel()
 	}
-	configured, err := FindConfiguredBrowser()
-	if err != nil {
-		return err
-	}
-	executable, err := FindBrowserWithConfig(explicitBrowser, configured)
+	executable, err := FindBrowserWithConfig(explicitBrowser, configuredBrowser)
 	if err != nil {
 		return err
 	}

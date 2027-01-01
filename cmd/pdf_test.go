@@ -1,10 +1,14 @@
 package cmd
 
 import (
+	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zerodayz7/cmdr/internal/globalconfig"
 )
 
 func TestPDFCommandSupportsOutputAndTheme(t *testing.T) {
@@ -91,6 +95,76 @@ func TestPDFCommandRejectsInvalidMargin(t *testing.T) {
 		if err := cmd.Execute(); err == nil {
 			t.Fatalf("invalid margin %v was accepted", args)
 		}
+	}
+}
+
+func TestPDFExplicitBrowserBypassesMalformedBookConfig(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+	t.Setenv("CHROME_BIN", "")
+	configDir := filepath.Join(home, ".cmdr")
+	if err := os.MkdirAll(configDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(configDir, "book-config.yaml"), []byte("invalid: [yaml"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	input := filepath.Join(t.TempDir(), "document.md")
+	if err := os.WriteFile(input, []byte("# Test\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	explicitBrowser, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := NewPDFCmd()
+	cmd.SetArgs([]string{input, "--browser", explicitBrowser})
+	var out, stderr bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&stderr)
+	err = cmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "chromium PDF generation failed") {
+		t.Fatalf("explicit browser did not bypass Book config; err=%v stderr=%q", err, stderr.String())
+	}
+}
+
+func TestQuickBrowserConfigurationPrecedence(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if _, err := globalconfig.Set("book.browser", "legacy-book-browser"); err != nil {
+		t.Fatal(err)
+	}
+	configured, err := configuredQuickBrowser("")
+	if err != nil || configured != "legacy-book-browser" {
+		t.Fatalf("legacy Quick browser fallback = %q, %v", configured, err)
+	}
+	if _, err := globalconfig.Set("quick.browser", "quick-browser"); err != nil {
+		t.Fatal(err)
+	}
+	configured, err = configuredQuickBrowser("")
+	if err != nil || configured != "quick-browser" {
+		t.Fatalf("Quick browser config = %q, %v", configured, err)
+	}
+	configured, err = configuredQuickBrowser("explicit-browser")
+	if err != nil || configured != "" {
+		t.Fatalf("explicit browser should bypass config lookup: %q, %v", configured, err)
+	}
+
+	configPath, err := globalconfig.QuickPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(configPath, []byte("broken: [yaml"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := configuredQuickBrowser("explicit-browser"); err != nil {
+		t.Fatalf("explicit override read malformed Quick config: %v", err)
+	}
+	if _, err := configuredQuickBrowser(""); err == nil || errors.Is(err, globalconfig.ErrKeyNotFound) {
+		t.Fatalf("malformed config should fail without explicit override: %v", err)
 	}
 }
 

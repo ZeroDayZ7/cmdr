@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/zerodayz7/cmdr/internal/pdf"
 )
 
 func TestProjectOutputAPIsOwnPreviewAndBuildIO(t *testing.T) {
@@ -48,5 +51,27 @@ func TestProjectOutputAPIsOwnPreviewAndBuildIO(t *testing.T) {
 		if strings.HasPrefix(entry.Name(), ".cmdr-book-") {
 			t.Fatalf("temporary HTML file was not cleaned: %s", entry.Name())
 		}
+	}
+}
+
+func TestBookFastPDFWithInstalledChromium(t *testing.T) {
+	browser, err := pdf.FindBrowserWithConfig("", "")
+	if err != nil {
+		t.Skipf("no supported Chromium browser available: %v", err)
+	}
+	root, err := Create(CreateOptions{Name: "book-real-pdf", Directory: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	result, err := BuildProjectPDF(ctx, root, ProjectBuildOptions{
+		Output: "output/book.pdf", Browser: browser, Mode: BuildModeFast,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pdf.ValidateFile(result.OutputPath); err != nil {
+		t.Fatalf("Book renderer produced invalid PDF: %v", err)
 	}
 }

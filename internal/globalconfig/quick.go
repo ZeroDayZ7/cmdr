@@ -22,8 +22,9 @@ type QuickConfig struct {
 }
 
 type quickConfigFile struct {
-	Theme string `yaml:"theme"`
-	CSS   struct {
+	Theme   string `yaml:"theme"`
+	Browser string `yaml:"browser"`
+	CSS     struct {
 		Path string `yaml:"path"`
 	} `yaml:"css"`
 }

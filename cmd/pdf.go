@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -8,8 +9,9 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	bookengine "github.com/zerodayz7/cmdr/internal/book"
+	"github.com/zerodayz7/cmdr/internal/globalconfig"
 	pdfengine "github.com/zerodayz7/cmdr/internal/pdf"
+	"github.com/zerodayz7/cmdr/internal/quickpdf"
 )
 
 func NewPDFCmd() *cobra.Command {
@@ -56,7 +58,7 @@ func NewPDFCmd() *cobra.Command {
 				}
 				marginOverride = margin
 			}
-			htmlData, err := bookengine.RenderMarkdownHTMLWithThemeAndImageFitAndMargin(input, selectedTheme, imageFit, marginOverride)
+			htmlData, err := quickpdf.RenderMarkdownHTMLWithThemeAndImageFitAndMargin(input, selectedTheme, imageFit, marginOverride)
 			if err != nil {
 				return err
 			}
@@ -74,8 +76,12 @@ func NewPDFCmd() *cobra.Command {
 			if !strings.EqualFold(filepath.Ext(outputPath), ".pdf") {
 				return fmt.Errorf("PDF output path must end with .pdf: %s", outputPath)
 			}
+			configuredBrowser, err := configuredQuickBrowser(browser)
+			if err != nil {
+				return err
+			}
 			if err := pdfengine.WithTempHTML(filepath.Dir(input), ".cmdr-markdown-*.html", htmlData, func(tempPath string) error {
-				return pdfengine.BuildHTMLContext(cmd.Context(), tempPath, outputPath, browser, force)
+				return pdfengine.BuildHTMLContext(cmd.Context(), tempPath, outputPath, browser, configuredBrowser, force)
 			}); err != nil {
 				return err
 			}
@@ -84,11 +90,28 @@ func NewPDFCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVarP(&output, "output", "o", "", "output PDF path")
-	cmd.Flags().StringVar(&browser, "browser", "", "override the browser from global config or CHROME_BIN")
+	cmd.Flags().StringVar(&browser, "browser", "", "override the browser from Quick config or CHROME_BIN")
 	cmd.Flags().StringVar(&theme, "theme", "", "PDF theme: quick (default), technical, academic, history, classic, modern, or a CSS file path")
 	cmd.Flags().BoolVar(&force, "force", false, "replace an existing PDF")
 	cmd.Flags().StringVar(&imageFit, "image-fit", "", "image fit: cover (crop to fill A4) or contain (show the whole image)")
 	cmd.Flags().Float64VarP(&margin, "margin", "m", 0, "set equal page margins in millimeters")
 	cmd.AddCommand(NewPDFConnectionCmd())
 	return cmd
+}
+
+func configuredQuickBrowser(explicit string) (string, error) {
+	if strings.TrimSpace(explicit) != "" {
+		return "", nil
+	}
+	configured, err := globalconfig.Get("quick.browser")
+	if errors.Is(err, globalconfig.ErrKeyNotFound) {
+		configured, err = globalconfig.Get("book.browser")
+	}
+	if errors.Is(err, globalconfig.ErrKeyNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("load Quick PDF browser configuration: %w", err)
+	}
+	return configured, nil
 }

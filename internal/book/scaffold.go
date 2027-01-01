@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/zerodayz7/cmdr/internal/pdfstyle"
 )
 
 type CreateOptions struct {
@@ -67,12 +69,12 @@ func Create(options CreateOptions) (string, error) {
 		".gitignore": "# Generated artifacts\noutput/*.pdf\noutput/*.html\n",
 		"chapters/01-introduction/01-getting-started.md": introductionTemplate,
 		"chapters/02-main-content/01-first-topic.md":     topicTemplate,
-		"styles/base.css":      baseProfileCSSTemplate,
+		"styles/base.css":      pdfstyle.BaseProfileCSS,
 		"styles/technical.css": technicalCSSTemplate,
-		"styles/academic.css":  academicProfileCSSTemplate,
-		"styles/history.css":   historyProfileCSSTemplate,
-		"styles/classic.css":   classicProfileCSSTemplate,
-		"styles/modern.css":    modernProfileCSSTemplate,
+		"styles/academic.css":  pdfstyle.PublicationProfileCSS("academic"),
+		"styles/history.css":   pdfstyle.PublicationProfileCSS("history"),
+		"styles/classic.css":   pdfstyle.PublicationProfileCSS("classic"),
+		"styles/modern.css":    pdfstyle.PublicationProfileCSS("modern"),
 		"styles/minimal.css":   minimalCSSTemplate,
 		"styles/code.css":      codeCSSTemplate,
 		ManifestName:           makeManifest(options, title, language),
@@ -137,12 +139,12 @@ func InitExisting(root, title string) (string, error) {
 		return "", fmt.Errorf("create styles directory: %w", err)
 	}
 	for name, content := range map[string]string{
-		"base.css":      baseProfileCSSTemplate,
+		"base.css":      pdfstyle.BaseProfileCSS,
 		"technical.css": technicalCSSTemplate,
-		"academic.css":  academicProfileCSSTemplate,
-		"history.css":   historyProfileCSSTemplate,
-		"classic.css":   classicProfileCSSTemplate,
-		"modern.css":    modernProfileCSSTemplate,
+		"academic.css":  pdfstyle.PublicationProfileCSS("academic"),
+		"history.css":   pdfstyle.PublicationProfileCSS("history"),
+		"classic.css":   pdfstyle.PublicationProfileCSS("classic"),
+		"modern.css":    pdfstyle.PublicationProfileCSS("modern"),
 		"minimal.css":   minimalCSSTemplate,
 		"code.css":      codeCSSTemplate,
 	} {
