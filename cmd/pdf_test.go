@@ -1,6 +1,9 @@
 package cmd
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -27,11 +30,40 @@ func TestPDFCommandSupportsOutputAndTheme(t *testing.T) {
 	}
 }
 
+func TestPDFCommandSupportsImageFit(t *testing.T) {
+	cmd := NewPDFCmd()
+	for _, fit := range []string{"cover", "contain"} {
+		if err := cmd.Flags().Set("image-fit", fit); err != nil {
+			t.Fatal(err)
+		}
+		got, err := cmd.Flags().GetString("image-fit")
+		if err != nil || got != fit {
+			t.Fatalf("--image-fit=%q, err=%v", got, err)
+		}
+	}
+	if cmd.Flags().Lookup("browser") == nil || cmd.Flags().Lookup("force") == nil {
+		t.Fatal("existing browser or force flag was removed")
+	}
+}
+
 func TestTopLevelBuildAndPDFCommandsRegistered(t *testing.T) {
 	if build, _, err := rootCmd.Find([]string{"build"}); err != nil || build == nil {
 		t.Fatalf("top-level build command is not registered: %v", err)
 	}
 	if pdf, _, err := rootCmd.Find([]string{"pdf"}); err != nil || pdf == nil {
 		t.Fatalf("top-level pdf command is not registered: %v", err)
+	}
+}
+
+func TestPDFCommandRejectsInvalidImageFit(t *testing.T) {
+	dir := t.TempDir()
+	md := filepath.Join(dir, "input.md")
+	if err := os.WriteFile(md, []byte("# Test\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := NewPDFCmd()
+	cmd.SetArgs([]string{md, "--image-fit", "fill"})
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "cover or contain") {
+		t.Fatalf("invalid --image-fit error=%v", err)
 	}
 }

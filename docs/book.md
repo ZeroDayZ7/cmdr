@@ -241,3 +241,17 @@ The `theme` field accepts `technical`, `academic`, `history`, `classic`, or `mod
 - `history`: narrative serif typography, warm colors and source-oriented quotations.
 - `classic`: traditional book typography, centered chapter presentation and formal rules.
 - `modern`: sans-serif typography, strong hierarchy and restrained minimalist decoration.
+
+## Standalone PDF image-fit behavior
+
+The `--image-fit` option controls how images are resized to fit the page in standalone PDF exports. It accepts the following values:
+
+- `cover`: Resize the image to cover the entire page, potentially cropping the image.
+- `contain`: Resize the image to fit within the page margins, maintaining its aspect ratio.
+
+Examples:
+
+```sh
+cmdr pdf cover.md --image-fit cover
+cmdr pdf gallery.md --image-fit contain --force
+```

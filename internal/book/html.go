@@ -264,6 +264,16 @@ func RenderMarkdownHTML(markdownPath string) ([]byte, error) {
 // RenderMarkdownHTMLWithTheme renders one Markdown document using a built-in publication profile,
 // the quick-export profile, or a CSS file relative to the Markdown document.
 func RenderMarkdownHTMLWithTheme(markdownPath, theme string) ([]byte, error) {
+	return RenderMarkdownHTMLWithThemeAndImageFit(markdownPath, theme, "")
+}
+
+// RenderMarkdownHTMLWithThemeAndImageFit renders a standalone Markdown document and optionally
+// applies an explicit full-page image layout. An empty imageFit preserves standard Markdown layout.
+func RenderMarkdownHTMLWithThemeAndImageFit(markdownPath, theme, imageFit string) ([]byte, error) {
+	imageFit = strings.ToLower(strings.TrimSpace(imageFit))
+	if imageFit != "" && imageFit != "cover" && imageFit != "contain" {
+		return nil, fmt.Errorf("unsupported image fit %q (choose cover or contain)", imageFit)
+	}
 	absPath, err := filepath.Abs(markdownPath)
 	if err != nil {
 		return nil, fmt.Errorf("resolve Markdown path: %w", err)
@@ -320,6 +330,35 @@ func RenderMarkdownHTMLWithTheme(markdownPath, theme string) ([]byte, error) {
 		return nil, err
 	}
 	css := highlightCSS.String() + "\n" + baseProfileCSSTemplate + "\n" + "@page { size: A4 portrait; margin: 20mm; }\n@media print { html, body { background: #fff; } body { max-width: none; margin: 0; padding: 0; } }\n" + themeCSS
+	switch imageFit {
+	case "":
+		css += `
+@media print {
+  img { max-width: 100% !important; max-height: 257mm !important; width: auto !important; height: auto !important; object-fit: contain; margin: 1em auto !important; break-inside: avoid-page !important; page-break-inside: avoid !important; }
+  figure { break-inside: avoid-page !important; page-break-inside: avoid !important; }
+}
+`
+	case "cover":
+		css += `
+@page { size: A4 portrait; margin: 0 !important; }
+@media print {
+  html, body, main { width: 210mm !important; height: 297mm !important; max-width: none !important; max-height: none !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; background: #fff !important; }
+  body > main > p { width: 210mm !important; height: 297mm !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; break-after: page; page-break-after: always; }
+  body > main > p:last-child { break-after: auto; page-break-after: auto; }
+  body > main > p > img { width: 210mm !important; height: 297mm !important; max-width: none !important; max-height: none !important; margin: 0 !important; padding: 0 !important; display: block !important; object-fit: cover !important; object-position: center !important; break-inside: avoid !important; page-break-inside: avoid !important; }
+}
+`
+	case "contain":
+		css += `
+@page { size: A4 portrait; margin: 0 !important; }
+@media print {
+  html, body, main { width: 210mm !important; height: 297mm !important; max-width: none !important; max-height: none !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; background: #fff !important; }
+  body > main > p { width: 210mm !important; height: 297mm !important; margin: 0 !important; padding: 0 !important; display: flex !important; align-items: center !important; justify-content: center !important; overflow: hidden !important; break-after: page; page-break-after: always; }
+  body > main > p:last-child { break-after: auto; page-break-after: auto; }
+  body > main > p > img { width: 210mm !important; height: 297mm !important; max-width: 210mm !important; max-height: 297mm !important; margin: 0 !important; padding: 0 !important; display: block !important; object-fit: contain !important; object-position: center !important; break-inside: avoid !important; page-break-inside: avoid !important; }
+}
+`
+	}
 	if err := validateEmbeddedCSS([]byte(css)); err != nil {
 		return nil, fmt.Errorf("standalone HTML CSS: %w", err)
 	}

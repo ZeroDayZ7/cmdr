@@ -185,3 +185,35 @@ func TestDisabledPageNumbersLeaveNoTemporaryOverlay(t *testing.T) {
 		t.Fatal("candidate was not cleaned or moved during atomic publication")
 	}
 }
+
+func TestStandaloneImageFitCSSModes(t *testing.T) {
+	dir := t.TempDir()
+	md := filepath.Join(dir, "images.md")
+	writeFile(t, md, "![wide](wide.png)")
+	writeFile(t, filepath.Join(dir, "wide.png"), string([]byte{0x89, 'P', 'N', 'G'}))
+
+	for _, fit := range []string{"", "cover", "contain"} {
+		html, err := RenderMarkdownHTMLWithThemeAndImageFit(md, "quick", fit)
+		if err != nil {
+			t.Fatalf("image fit %q: %v", fit, err)
+		}
+		text := string(html)
+		switch fit {
+		case "cover":
+			if !strings.Contains(text, "object-fit: cover") || !strings.Contains(text, "@page { size: A4 portrait; margin: 0") {
+				t.Fatalf("cover CSS missing full-bleed rules")
+			}
+		case "contain":
+			if !strings.Contains(text, "object-fit: contain") || !strings.Contains(text, "max-height: 297mm") {
+				t.Fatalf("contain CSS missing one-page fit rules")
+			}
+		default:
+			if !strings.Contains(text, "break-inside: avoid-page") || !strings.Contains(text, "max-height: 257mm") {
+				t.Fatalf("standard image CSS missing pagination safeguards")
+			}
+		}
+	}
+	if _, err := RenderMarkdownHTMLWithThemeAndImageFit(md, "quick", "fill"); err == nil {
+		t.Fatal("unsupported image fit was accepted")
+	}
+}

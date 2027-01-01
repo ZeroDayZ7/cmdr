@@ -13,7 +13,7 @@ import (
 )
 
 func NewPDFCmd() *cobra.Command {
-	var output, browser, theme string
+	var output, browser, theme, imageFit string
 	var force bool
 	cmd := &cobra.Command{
 		Use:   "pdf <markdown-file>",
@@ -21,7 +21,9 @@ func NewPDFCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		Example: `  cmdr pdf rozdzial.md
 	  cmdr pdf docs/rozdzial-01.md -o rozdzial-01.pdf
-	  cmdr pdf dokument.md --theme academic`,
+	  cmdr pdf dokument.md --theme academic
+	  cmdr pdf cover.md --image-fit cover
+	  cmdr pdf dokument.md --image-fit contain --force`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			input, err := filepath.Abs(args[0])
 			if err != nil {
@@ -29,6 +31,10 @@ func NewPDFCmd() *cobra.Command {
 			}
 			if !strings.EqualFold(filepath.Ext(input), ".md") {
 				return fmt.Errorf("markdown input must end with .md: %s", input)
+			}
+			imageFit = strings.ToLower(strings.TrimSpace(imageFit))
+			if imageFit != "" && imageFit != "cover" && imageFit != "contain" {
+				return fmt.Errorf("unsupported --image-fit %q (choose cover or contain)", imageFit)
 			}
 			selectedTheme := strings.TrimSpace(theme)
 			if selectedTheme == "" {
@@ -39,7 +45,7 @@ func NewPDFCmd() *cobra.Command {
 					return fmt.Errorf("load PDF theme configuration: %w", err)
 				}
 			}
-			htmlData, err := bookengine.RenderMarkdownHTMLWithTheme(input, selectedTheme)
+			htmlData, err := bookengine.RenderMarkdownHTMLWithThemeAndImageFit(input, selectedTheme, imageFit)
 			if err != nil {
 				return err
 			}
@@ -83,5 +89,6 @@ func NewPDFCmd() *cobra.Command {
 	cmd.Flags().StringVar(&browser, "browser", "", "override the browser from global config or CHROME_BIN")
 	cmd.Flags().StringVar(&theme, "theme", "", "PDF theme: quick (default), technical, academic, history, classic, modern, or a CSS file path")
 	cmd.Flags().BoolVar(&force, "force", false, "replace an existing PDF")
+	cmd.Flags().StringVar(&imageFit, "image-fit", "", "image fit: cover (crop to fill A4) or contain (show the whole image)")
 	return cmd
 }
