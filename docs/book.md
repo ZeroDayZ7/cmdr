@@ -32,11 +32,11 @@ The quick-export stylesheet is the default. Choose any existing built-in publica
 cmdr pdf notes.md
 cmdr pdf notes.md --theme academic
 cmdr pdf notes.md --theme styles/custom.css -o output/notes.pdf
-cmdr config set pdf.theme modern
-cmdr config get pdf.theme
+cmdr config set quick.theme modern
+cmdr config get quick.theme
 ```
 
-`--theme` overrides the persistent `pdf.theme` preference. The standalone preference is stored in `<user-home>/.cmdr/pdf-config.yaml` and does not change `book.yaml` or Book's theme. The existing browser selection is reused (`--browser`, `book.browser`, `CHROME_BIN`, then automatic discovery).
+`--theme` overrides `quick.theme` in `<user-home>/.cmdr/quick-config.yaml`. Quick PDF has one configuration file, independent of `book.yaml` and Book's publication profiles. The existing browser selection is reused (`--browser`, `book.browser`, `CHROME_BIN`, then automatic discovery).
 
 Relative output paths are resolved from the project root. Existing PDF files are not replaced unless `--force` is set. Set the browser once in the Book module configuration rather than in each project:
 
@@ -277,7 +277,7 @@ cmdr config set quick.css.path "quick/custom.css"
 cmdr config set quick.theme quick
 ```
 
-Relative CSS paths are resolved from `<user-home>/.cmdr`. Missing or invalid configured CSS falls back to the built-in Quick stylesheet. Explicit `--theme` values take precedence; otherwise standalone theme preferences are used, then Quick defaults. The existing browser selection is reused (`--browser`, `book.browser`, `CHROME_BIN`, then automatic discovery`).
+Relative CSS paths are resolved from `<user-home>/.cmdr`. The config is validated when loaded. If a custom `css.path` does not point to a readable regular file, PDF generation stops with a path-specific error; it does not silently substitute another stylesheet. The default `quick/quick.css` is created only when absent and is never overwritten. Explicit `--theme` values take precedence; otherwise `quick.theme` is used, then `quick`.
 
 ## PDF Connection
 

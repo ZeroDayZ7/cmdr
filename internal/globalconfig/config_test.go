@@ -80,25 +80,28 @@ func TestSetGetUsesSeparateBookConfigAndPreservesOtherFiles(t *testing.T) {
 	}
 }
 
-func TestPDFThemeUsesSeparateModuleConfig(t *testing.T) {
+func TestQuickThemeUsesSingleQuickConfig(t *testing.T) {
 	home := t.TempDir()
 	setHome(t, home)
 	bookPath, err := Set("book.browser", "browser.exe")
 	if err != nil {
 		t.Fatal(err)
 	}
-	pdfPath, err := Set("pdf.theme", "academic")
+	quickPath, err := Set("quick.theme", "academic")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pdfPath != filepath.Join(home, ".cmdr", PDFFileName) || pdfPath == bookPath {
-		t.Fatalf("PDF config path=%q, Book config path=%q", pdfPath, bookPath)
+	if quickPath != filepath.Join(home, ".cmdr", QuickFileName) || quickPath == bookPath {
+		t.Fatalf("Quick config path=%q, Book config path=%q", quickPath, bookPath)
 	}
-	if got, err := Get("pdf.theme"); err != nil || got != "academic" {
-		t.Fatalf("pdf.theme=%q, err=%v", got, err)
+	if got, err := Get("quick.theme"); err != nil || got != "academic" {
+		t.Fatalf("quick.theme=%q, err=%v", got, err)
 	}
 	if got, err := Get("book.browser"); err != nil || got != "browser.exe" {
 		t.Fatalf("book.browser=%q, err=%v", got, err)
+	}
+	if _, err := Get("pdf.theme"); err == nil {
+		t.Fatal("legacy pdf.theme configuration is still supported")
 	}
 }
 
@@ -114,7 +117,7 @@ func TestRejectInvalidOrUnroutedKeys(t *testing.T) {
 	if _, err := Set("book..browser", "path"); err == nil {
 		t.Fatal("expected invalid key error")
 	}
-	if _, err := Set("other.enabled", "true"); err == nil || !strings.Contains(err.Error(), "supported key patterns are book.*, pdf.*, and quick.*") {
+	if _, err := Set("other.enabled", "true"); err == nil || !strings.Contains(err.Error(), "supported key patterns are book.* and quick.*") {
 		t.Fatalf("expected unrelated key routing error, got %v", err)
 	}
 }
@@ -125,39 +128,81 @@ func setHome(t *testing.T, home string) {
 	t.Setenv("USERPROFILE", home)
 }
 
-func TestEnsureQuickDefaults(t *testing.T) {
+func TestLoadQuickConfigDefaultsAndPreservesUserFiles(t *testing.T) {
 	setHome(t, t.TempDir())
-	configPath, cssPath, err := EnsureQuickDefaults("body { color: red; }")
+	configPath, err := QuickPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := LoadQuickConfig("body { color: red; }")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if filepath.Base(configPath) != QuickFileName {
 		t.Fatalf("Quick config path=%q", configPath)
 	}
-	if cssPath != filepath.Join(filepath.Dir(configPath), "quick", "quick.css") {
-		t.Fatalf("Quick CSS path=%q", cssPath)
+	if config.Theme != "quick" || config.CSSPath != filepath.Join(filepath.Dir(configPath), "quick", "quick.css") {
+		t.Fatalf("Quick config=%+v", config)
 	}
-	if data, err := os.ReadFile(cssPath); err != nil || string(data) != "body { color: red; }" {
+	if data, err := os.ReadFile(config.CSSPath); err != nil || string(data) != "body { color: red; }" {
 		t.Fatalf("default Quick CSS=%q err=%v", data, err)
 	}
-	if err := os.WriteFile(cssPath, []byte("body { color: green; }"), 0o600); err != nil {
+	if err := os.WriteFile(config.CSSPath, []byte("body { color: green; }"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, cssPath, err = EnsureQuickDefaults("body { color: red; }")
+	config, err = LoadQuickConfig("body { color: red; }")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if data, err := os.ReadFile(cssPath); err != nil || string(data) != "body { color: green; }" {
+	if string(config.CSS) != "body { color: green; }" {
+		t.Fatalf("loaded Quick CSS=%q, want user stylesheet", config.CSS)
+	}
+	if data, err := os.ReadFile(config.CSSPath); err != nil || string(data) != "body { color: green; }" {
 		t.Fatalf("existing Quick CSS was overwritten: %q err=%v", data, err)
+	}
+	customCSS := filepath.Join(filepath.Dir(configPath), "custom.css")
+	if err := os.WriteFile(customCSS, []byte("body { color: blue; }"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := Set("quick.css.path", "custom.css"); err != nil {
 		t.Fatal(err)
 	}
-	_, cssPath, err = EnsureQuickDefaults("body { color: red; }")
+	config, err = LoadQuickConfig("body { color: red; }")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cssPath != filepath.Join(filepath.Dir(configPath), "custom.css") {
-		t.Fatalf("custom CSS path=%q", cssPath)
+	if config.CSSPath != customCSS || string(config.CSS) != "body { color: blue; }" {
+		t.Fatalf("custom Quick config=%+v", config)
+	}
+	if _, err := Set("quick.css.path", "missing/custom.css"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadQuickConfig("body { color: red; }"); err == nil || !strings.Contains(err.Error(), "configured Quick PDF CSS does not exist") {
+		t.Fatalf("missing custom stylesheet error=%v", err)
+	}
+}
+
+func TestLoadQuickConfigRejectsInvalidConfiguration(t *testing.T) {
+	for _, content := range []string{
+		"theme: unknown\ncss:\n  path: quick/quick.css\n",
+		"theme: quick\ncss:\n  path: ''\n",
+		"theme: quick\ncss:\n  path: quick/quick.css\nunknown: true\n",
+		"theme: [broken\n",
+	} {
+		home := t.TempDir()
+		setHome(t, home)
+		path, err := QuickPath()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadQuickConfig("body { color: red; }"); err == nil {
+			t.Errorf("invalid config was accepted: %q", content)
+		}
 	}
 }

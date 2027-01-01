@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -10,7 +9,6 @@ import (
 
 	"github.com/spf13/cobra"
 	bookengine "github.com/zerodayz7/cmdr/internal/book"
-	"github.com/zerodayz7/cmdr/internal/globalconfig"
 	pdfengine "github.com/zerodayz7/cmdr/internal/pdf"
 )
 
@@ -45,19 +43,6 @@ func NewPDFCmd() *cobra.Command {
 				return fmt.Errorf("unsupported --image-fit %q (choose cover or contain)", imageFit)
 			}
 			selectedTheme := strings.TrimSpace(theme)
-			if selectedTheme == "" {
-				selectedTheme, err = globalconfig.Get("pdf.theme")
-				if errors.Is(err, globalconfig.ErrKeyNotFound) {
-					selectedTheme, err = globalconfig.Get("quick.theme")
-					if errors.Is(err, globalconfig.ErrKeyNotFound) {
-						selectedTheme = "quick"
-					} else if err != nil {
-						return fmt.Errorf("load Quick PDF theme configuration: %w", err)
-					}
-				} else if err != nil {
-					return fmt.Errorf("load PDF theme configuration: %w", err)
-				}
-			}
 			marginOverride := float64(-1)
 			if cmd.Flags().Changed("margin") {
 				if math.IsNaN(margin) || math.IsInf(margin, 0) {

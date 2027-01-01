@@ -397,23 +397,21 @@ func RenderMarkdownHTMLWithThemeAndImageFitAndMargin(markdownPath, theme, imageF
 
 func standaloneThemeCSS(documentDir, theme string) (string, error) {
 	theme = strings.TrimSpace(theme)
-	if theme == "" {
-		theme = "quick"
-	}
-	if strings.EqualFold(theme, "quick") {
-		_, cssPath, ensureErr := globalconfig.EnsureQuickDefaults(quickProfileCSSTemplate)
-		if ensureErr != nil {
-			return quickProfileCSSTemplate, nil
+	if theme == "" || strings.EqualFold(theme, "quick") {
+		config, err := globalconfig.LoadQuickConfig(quickProfileCSSTemplate)
+		if err != nil {
+			return "", err
 		}
-		content, readErr := os.ReadFile(cssPath)
-		if readErr != nil {
-			return quickProfileCSSTemplate, nil
+		if theme == "" {
+			theme = config.Theme
 		}
-		content, embedErr := embedCSSResources(documentDir, filepath.Dir(cssPath), content)
-		if embedErr != nil {
-			return quickProfileCSSTemplate, nil
+		if strings.EqualFold(theme, "quick") {
+			content, err := embedCSSResources(documentDir, filepath.Dir(config.CSSPath), config.CSS)
+			if err != nil {
+				return "", fmt.Errorf("quick PDF CSS %s: %w", config.CSSPath, err)
+			}
+			return string(content), nil
 		}
-		return string(content), nil
 	}
 	if profile := normalizePublicationProfile(theme); profile != "" {
 		return publicationProfileCSS(profile), nil

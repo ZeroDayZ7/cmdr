@@ -266,11 +266,11 @@ func TestExternalQuickCSSAndFallback(t *testing.T) {
 	md := filepath.Join(dir, "quick-external.md")
 	writeFile(t, md, "# Custom\n\nTekst.")
 
-	_, cssPath, err := globalconfig.EnsureQuickDefaults(quickProfileCSSTemplate)
+	quickConfig, err := globalconfig.LoadQuickConfig(quickProfileCSSTemplate)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(cssPath, []byte("/* user edit */\nbody { color: rgb(1, 2, 3); }\n"), 0o600); err != nil {
+	if err := os.WriteFile(quickConfig.CSSPath, []byte("/* user edit */\nbody { color: rgb(1, 2, 3); }\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	html, err := RenderMarkdownHTMLWithThemeAndImageFit(md, "quick", "")
@@ -280,15 +280,25 @@ func TestExternalQuickCSSAndFallback(t *testing.T) {
 	if !strings.Contains(string(html), "body { color: rgb(1, 2, 3); }") {
 		t.Fatal("edited external Quick CSS was not used")
 	}
-	if _, err := globalconfig.Set("quick.css.path", "missing/does-not-exist.css"); err != nil {
+	if _, err := globalconfig.Set("quick.theme", "academic"); err != nil {
 		t.Fatal(err)
 	}
-	fallback, err := RenderMarkdownHTMLWithThemeAndImageFit(md, "quick", "")
+	if _, err := globalconfig.Set("quick.css.path", "quick/quick.css"); err != nil {
+		t.Fatal(err)
+	}
+	configuredTheme, err := RenderMarkdownHTMLWithThemeAndImageFit(md, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(fallback), "CMDR quick-export profile") {
-		t.Fatal("missing external Quick CSS did not use embedded fallback")
+	if !strings.Contains(string(configuredTheme), "Academic publication profile") {
+		t.Fatal("Quick config theme was not used when no --theme override was supplied")
+	}
+
+	if _, err := globalconfig.Set("quick.css.path", "missing/does-not-exist.css"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RenderMarkdownHTMLWithThemeAndImageFit(md, "quick", ""); err == nil || !strings.Contains(err.Error(), "configured Quick PDF CSS does not exist") {
+		t.Fatalf("missing external Quick CSS error=%v", err)
 	}
 
 	technical, err := RenderMarkdownHTMLWithTheme(md, "technical")
