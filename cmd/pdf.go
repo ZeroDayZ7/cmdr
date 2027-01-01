@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,7 @@ import (
 func NewPDFCmd() *cobra.Command {
 	var output, browser, theme, imageFit string
 	var force bool
+	var margin float64
 	cmd := &cobra.Command{
 		Use:   "pdf <markdown-file>",
 		Short: "Generate a PDF from a single Markdown file",
@@ -23,7 +25,9 @@ func NewPDFCmd() *cobra.Command {
 	  cmdr pdf docs/rozdzial-01.md -o rozdzial-01.pdf
 	  cmdr pdf dokument.md --theme academic
 	  cmdr pdf cover.md --image-fit cover
-	  cmdr pdf dokument.md --image-fit contain --force`,
+	  cmdr pdf dokument.md --image-fit contain --force
+	  cmdr pdf dokument.md -m 10
+	  cmdr pdf cover.md --margin 0 --image-fit cover`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			input, err := filepath.Abs(args[0])
 			if err != nil {
@@ -45,7 +49,20 @@ func NewPDFCmd() *cobra.Command {
 					return fmt.Errorf("load PDF theme configuration: %w", err)
 				}
 			}
-			htmlData, err := bookengine.RenderMarkdownHTMLWithThemeAndImageFit(input, selectedTheme, imageFit)
+			marginOverride := float64(-1)
+			if cmd.Flags().Changed("margin") {
+				if math.IsNaN(margin) || math.IsInf(margin, 0) {
+					return fmt.Errorf("margin must be a finite number of millimeters")
+				}
+				if margin < 0 {
+					return fmt.Errorf("margin must be non-negative")
+				}
+				if margin > 100 {
+					return fmt.Errorf("margin %.6g mm is too large (maximum 100 mm)", margin)
+				}
+				marginOverride = margin
+			}
+			htmlData, err := bookengine.RenderMarkdownHTMLWithThemeAndImageFitAndMargin(input, selectedTheme, imageFit, marginOverride)
 			if err != nil {
 				return err
 			}
@@ -90,5 +107,6 @@ func NewPDFCmd() *cobra.Command {
 	cmd.Flags().StringVar(&theme, "theme", "", "PDF theme: quick (default), technical, academic, history, classic, modern, or a CSS file path")
 	cmd.Flags().BoolVar(&force, "force", false, "replace an existing PDF")
 	cmd.Flags().StringVar(&imageFit, "image-fit", "", "image fit: cover (crop to fill A4) or contain (show the whole image)")
+	cmd.Flags().Float64VarP(&margin, "margin", "m", 0, "set equal page margins in millimeters")
 	return cmd
 }

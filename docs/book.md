@@ -255,3 +255,15 @@ Examples:
 cmdr pdf cover.md --image-fit cover
 cmdr pdf gallery.md --image-fit contain --force
 ```
+
+## Standalone PDF page margins
+
+Use `--margin` or `-m` with a millimeter value to set equal margins on all four sides:
+
+```sh
+cmdr pdf dokument.md -m 10
+cmdr pdf dokument.md --margin 15
+cmdr pdf dokument.md --margin 0
+```
+
+When omitted, existing theme margins remain unchanged. `--image-fit cover` always uses zero margins for full-bleed output, regardless of `--margin`. The accepted range is 0–100 mm.

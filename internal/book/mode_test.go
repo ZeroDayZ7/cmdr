@@ -1,6 +1,7 @@
 package book
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -107,6 +108,9 @@ func TestQuickPDFThemeRendersMarkdownAndPrintStyles(t *testing.T) {
 		"<ul>", "<ol>", "<table>", "<blockquote>", "<hr", "href=\"https://example.com\"", "padding: 1em 1.15em", "border-radius: 4px",
 		"background: #edf3f8", "@page { size: A4 portrait; margin: 20mm 18mm; }",
 		"break-inside: avoid-page", "color: #203b59", "<meta charset=\"utf-8\"",
+		"table { width: 100%; margin: 0.85em 0", "font-size: 9pt", "thead { display: table-header-group; }",
+		"tr { break-inside: avoid; page-break-inside: avoid; }", "padding: 3px 6px", "vertical-align: middle",
+		"border: 1px solid #d7e0e7", "tr:nth-child(even) td", "#f8fafc",
 	} {
 		if !strings.Contains(content, want) {
 			t.Errorf("quick standalone HTML missing %q", want)
@@ -215,5 +219,37 @@ func TestStandaloneImageFitCSSModes(t *testing.T) {
 	}
 	if _, err := RenderMarkdownHTMLWithThemeAndImageFit(md, "quick", "fill"); err == nil {
 		t.Fatal("unsupported image fit was accepted")
+	}
+}
+
+func TestStandalonePDFMarginCSS(t *testing.T) {
+	dir := t.TempDir()
+	md := filepath.Join(dir, "margin.md")
+	writeFile(t, md, "# Margines\n\nTekst dokumentu.")
+	for _, margin := range []float64{0, 10, 15} {
+		html, err := RenderMarkdownHTMLWithThemeAndImageFitAndMargin(md, "quick", "", margin)
+		if err != nil {
+			t.Fatalf("margin %g: %v", margin, err)
+		}
+		if !strings.Contains(string(html), fmt.Sprintf("margin: %gmm", margin)) {
+			t.Fatalf("margin %g mm was not applied", margin)
+		}
+	}
+	cover, err := RenderMarkdownHTMLWithThemeAndImageFitAndMargin(md, "quick", "cover", 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(cover), "@page { size: A4 portrait; margin: 0") {
+		t.Fatal("cover ignored margin precedence and was not full bleed")
+	}
+	defaultHTML, err := RenderMarkdownHTMLWithThemeAndImageFitAndMargin(md, "quick", "", -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(defaultHTML), "@page { size: A4 portrait; margin: 20mm 18mm; }") {
+		t.Fatal("default quick PDF margins changed")
+	}
+	if _, err := RenderMarkdownHTMLWithThemeAndImageFitAndMargin(md, "quick", "", -2); err == nil {
+		t.Fatal("negative margin was accepted")
 	}
 }

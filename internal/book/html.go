@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"math"
 	"mime"
 	"net/url"
 	"os"
@@ -258,18 +259,33 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 }
 
 func RenderMarkdownHTML(markdownPath string) ([]byte, error) {
-	return RenderMarkdownHTMLWithTheme(markdownPath, "technical")
+	return RenderMarkdownHTMLWithThemeAndImageFitAndMargin(markdownPath, "technical", "", -1)
 }
 
 // RenderMarkdownHTMLWithTheme renders one Markdown document using a built-in publication profile,
 // the quick-export profile, or a CSS file relative to the Markdown document.
 func RenderMarkdownHTMLWithTheme(markdownPath, theme string) ([]byte, error) {
-	return RenderMarkdownHTMLWithThemeAndImageFit(markdownPath, theme, "")
+	return RenderMarkdownHTMLWithThemeAndImageFitAndMargin(markdownPath, theme, "", -1)
 }
 
 // RenderMarkdownHTMLWithThemeAndImageFit renders a standalone Markdown document and optionally
 // applies an explicit full-page image layout. An empty imageFit preserves standard Markdown layout.
 func RenderMarkdownHTMLWithThemeAndImageFit(markdownPath, theme, imageFit string) ([]byte, error) {
+	return RenderMarkdownHTMLWithThemeAndImageFitAndMargin(markdownPath, theme, imageFit, -1)
+}
+
+// RenderMarkdownHTMLWithThemeAndImageFitAndMargin renders one standalone Markdown document.
+// A negative margin value means that no margin override is applied.
+func RenderMarkdownHTMLWithThemeAndImageFitAndMargin(markdownPath, theme, imageFit string, marginMM float64) ([]byte, error) {
+	if math.IsNaN(marginMM) || math.IsInf(marginMM, 0) {
+		return nil, fmt.Errorf("margin must be a finite number of millimeters")
+	}
+	if marginMM < 0 && marginMM != -1 {
+		return nil, fmt.Errorf("margin must be non-negative")
+	}
+	if marginMM >= 0 && marginMM > 100 {
+		return nil, fmt.Errorf("margin %.6g mm is too large (maximum 100 mm)", marginMM)
+	}
 	imageFit = strings.ToLower(strings.TrimSpace(imageFit))
 	if imageFit != "" && imageFit != "cover" && imageFit != "contain" {
 		return nil, fmt.Errorf("unsupported image fit %q (choose cover or contain)", imageFit)
@@ -349,15 +365,24 @@ func RenderMarkdownHTMLWithThemeAndImageFit(markdownPath, theme, imageFit string
 }
 `
 	case "contain":
-		css += `
-@page { size: A4 portrait; margin: 0 !important; }
+		pageMarginMM := float64(0)
+		if marginMM >= 0 {
+			pageMarginMM = marginMM
+		}
+		contentWidthMM := 210 - 2*pageMarginMM
+		contentHeightMM := 297 - 2*pageMarginMM
+		css += fmt.Sprintf(`
+@page { size: A4 portrait; margin: %gmm !important; }
 @media print {
-  html, body, main { width: 210mm !important; height: 297mm !important; max-width: none !important; max-height: none !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; background: #fff !important; }
-  body > main > p { width: 210mm !important; height: 297mm !important; margin: 0 !important; padding: 0 !important; display: flex !important; align-items: center !important; justify-content: center !important; overflow: hidden !important; break-after: page; page-break-after: always; }
+  html, body, main { width: %gmm !important; height: %gmm !important; max-width: none !important; max-height: none !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; background: #fff !important; }
+  body > main > p { width: %gmm !important; height: %gmm !important; margin: 0 !important; padding: 0 !important; display: flex !important; align-items: center !important; justify-content: center !important; overflow: hidden !important; break-after: page; page-break-after: always; }
   body > main > p:last-child { break-after: auto; page-break-after: auto; }
-  body > main > p > img { width: 210mm !important; height: 297mm !important; max-width: 210mm !important; max-height: 297mm !important; margin: 0 !important; padding: 0 !important; display: block !important; object-fit: contain !important; object-position: center !important; break-inside: avoid !important; page-break-inside: avoid !important; }
+  body > main > p > img { width: %gmm !important; height: %gmm !important; max-width: %gmm !important; max-height: %gmm !important; margin: 0 !important; padding: 0 !important; display: block !important; object-fit: contain !important; object-position: center !important; break-inside: avoid !important; page-break-inside: avoid !important; }
 }
-`
+`, pageMarginMM, contentWidthMM, contentHeightMM, contentWidthMM, contentHeightMM, contentWidthMM, contentHeightMM, contentWidthMM, contentHeightMM)
+	}
+	if imageFit == "" && marginMM >= 0 {
+		css += fmt.Sprintf("\n@page { size: A4 portrait; margin: %gmm !important; }\n", marginMM)
 	}
 	if err := validateEmbeddedCSS([]byte(css)); err != nil {
 		return nil, fmt.Errorf("standalone HTML CSS: %w", err)

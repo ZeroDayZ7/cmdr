@@ -252,10 +252,10 @@ blockquote {
 }
 blockquote > :first-child { margin-top: .35em; }
 blockquote > :last-child { margin-bottom: .35em; }
-table { width: 100%; margin: 1.15em 0; border-collapse: collapse; font-size: 9.5pt; break-inside: auto; }
+table { width: 100%; margin: 0.85em 0; border-collapse: collapse; font-size: 9pt; break-inside: auto; }
 thead { display: table-header-group; }
 tr { break-inside: avoid; page-break-inside: avoid; }
-th, td { padding: .5em .65em; border: 1px solid #d7e0e7; text-align: left; vertical-align: top; }
+th, td { padding: 3px 6px; border: 1px solid #d7e0e7; text-align: left; vertical-align: middle; }
 th { background: #eaf1f6; color: #263f58; font-weight: 700; }
 tr:nth-child(even) td { background: #f8fafc; }
 img { display: block; max-width: 100%; height: auto; margin: 1.2em auto; }
