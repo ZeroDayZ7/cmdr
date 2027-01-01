@@ -10,9 +10,20 @@ import (
 
 // EncryptFolderAES tworzy zip folderu i szyfruje go AES
 func EncryptFolderAES(folderPath string, key []byte, outDir string) (encPathResult, keyPathResult string, retErr error) {
+	return EncryptFolderAESWithOverwrite(folderPath, key, outDir, false)
+}
+
+func EncryptFolderAESWithOverwrite(folderPath string, key []byte, outDir string, overwrite bool) (encPathResult, keyPathResult string, retErr error) {
 	folderName := filepath.Base(filepath.Clean(folderPath))
 	encPath := filepath.Join(outDir, folderName+".zip.enc")
 	keyPath := filepath.Join(outDir, "key.txt")
+	sidecarPath := CipherKeySidecarPath(encPath)
+	if err := checkFileDestination(encPath, overwrite); err != nil {
+		return "", "", err
+	}
+	if err := checkFileDestination(sidecarPath, overwrite); err != nil {
+		return "", "", err
+	}
 
 	if err := os.MkdirAll(outDir, 0700); err != nil {
 		return "", "", fmt.Errorf("failed to create output folder: %w", err)
@@ -33,6 +44,9 @@ func EncryptFolderAES(folderPath string, key []byte, outDir string) (encPathResu
 	walkErr := filepath.Walk(folderPath, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
+		}
+		if isSymlinkOrReparsePoint(info) {
+			return fmt.Errorf("refusing to encrypt symlink or reparse point: %s", path)
 		}
 		if info.IsDir() {
 			return nil
@@ -85,12 +99,12 @@ func EncryptFolderAES(folderPath string, key []byte, outDir string) (encPathResu
 	if err != nil {
 		return "", "", fmt.Errorf("prepare encrypted folder: %w", err)
 	}
-	sidecarTemp, err := prepareKeyFile(CipherKeySidecarPath(encPath), key)
+	sidecarTemp, err := prepareKeyFile(sidecarPath, key)
 	if err != nil {
 		_ = os.Remove(cipherTemp)
 		return "", "", fmt.Errorf("prepare AES key sidecar: %w", err)
 	}
-	if err := publishEncryptedPair(cipherTemp, sidecarTemp, encPath, CipherKeySidecarPath(encPath)); err != nil {
+	if err := publishEncryptedPairWithOverwrite(cipherTemp, sidecarTemp, encPath, sidecarPath, overwrite); err != nil {
 		return "", "", err
 	}
 
@@ -98,7 +112,7 @@ func EncryptFolderAES(folderPath string, key []byte, outDir string) (encPathResu
 	if err != nil {
 		return encPath, CipherKeySidecarPath(encPath), nil
 	}
-	if err := publishSingleFile(legacyKeyTemp, keyPath); err != nil {
+	if err := publishSingleFileWithOverwrite(legacyKeyTemp, keyPath, overwrite); err != nil {
 		return encPath, CipherKeySidecarPath(encPath), nil
 	}
 

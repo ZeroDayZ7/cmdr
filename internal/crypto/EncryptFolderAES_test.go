@@ -3,6 +3,7 @@ package crypto
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -96,7 +97,7 @@ func TestEncryptFolderAESFailureDoesNotLeaveStaleSuccessOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	gotPath, _, err := EncryptFolderAES(missingFolder, make([]byte, 32), outDir)
+	gotPath, _, err := EncryptFolderAESWithOverwrite(missingFolder, make([]byte, 32), outDir, true)
 	if err == nil {
 		t.Fatal("EncryptFolderAES should fail for a missing source folder")
 	}
@@ -153,5 +154,96 @@ func TestEncryptFolderAESLegacyMirrorPublicationFailureDoesNotFailArtifact(t *te
 	}
 	if _, err := os.Stat(CipherKeySidecarPath(encPath)); err != nil {
 		t.Fatalf("sidecar missing: %v", err)
+	}
+}
+
+func TestEncryptFolderAESRejectsInternalAndExternalSymlinks(t *testing.T) {
+	for _, linkOutside := range []bool{false, true} {
+		name := "internal"
+		if linkOutside {
+			name = "external"
+		}
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			source := filepath.Join(root, "source")
+			outDir := filepath.Join(root, "encrypted")
+			if err := os.MkdirAll(source, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			inside := filepath.Join(source, "inside.txt")
+			outside := filepath.Join(root, "outside-secret.txt")
+			if err := os.WriteFile(inside, []byte("inside"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(outside, []byte("outside secret"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			target := inside
+			if linkOutside {
+				target = outside
+			}
+			if err := os.Symlink(target, filepath.Join(source, "linked.txt")); err != nil {
+				t.Skipf("symlink creation unavailable: %v", err)
+			}
+			if _, _, err := EncryptFolderAES(source, make([]byte, 32), outDir); err == nil {
+				t.Fatal("folder encryption accepted a symlink")
+			} else if !strings.Contains(err.Error(), "symlink or reparse point") {
+				t.Fatalf("folder encryption failed for unexpected reason: %v", err)
+			}
+			if _, err := os.Lstat(filepath.Join(outDir, "source.zip.enc")); !os.IsNotExist(err) {
+				t.Fatalf("failed symlink encryption left output: %v", err)
+			}
+			got, err := os.ReadFile(outside)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != "outside secret" {
+				t.Fatalf("external target changed: %q", got)
+			}
+		})
+	}
+}
+
+func TestDecryptFolderAESRefusesCollisionAndExplicitlyOverwrites(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "folder")
+	if err := os.Mkdir(source, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, "existing.txt"), []byte("new content"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	key := make([]byte, 32)
+	encPath, _, err := EncryptFolderAES(source, key, filepath.Join(root, "encrypted"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	outDir := filepath.Join(root, "decrypted")
+	if err := os.Mkdir(outDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(outDir, "existing.txt")
+	if err := os.WriteFile(output, []byte("old content"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := DecryptFolderAES(encPath, key, outDir); err == nil {
+		t.Fatal("folder decryption unexpectedly overwrote an existing file")
+	}
+	got, err := os.ReadFile(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "old content" {
+		t.Fatalf("existing output changed: %q", got)
+	}
+	if err := DecryptFolderAESWithOverwrite(encPath, key, outDir, true); err != nil {
+		t.Fatalf("explicit folder overwrite failed: %v", err)
+	}
+	got, err = os.ReadFile(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "new content" {
+		t.Fatalf("decrypted output = %q", got)
 	}
 }

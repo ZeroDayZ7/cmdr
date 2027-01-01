@@ -10,9 +10,10 @@ import (
 )
 
 type passDecryptOptions struct {
-	file string
-	pass string
-	out  string
+	file  string
+	pass  string
+	out   string
+	force bool
 }
 
 func newPassDecryptCmd() *cobra.Command {
@@ -26,8 +27,9 @@ func newPassDecryptCmd() *cobra.Command {
 			if options.file == "" {
 				return fmt.Errorf("please provide a file to decrypt (--file / -f)")
 			}
-			if options.pass == "" {
-				return fmt.Errorf("please provide a password (--pass / -p)")
+			password, err := resolvePassphrase(cmd, options.pass)
+			if err != nil {
+				return err
 			}
 
 			outFolder := options.out
@@ -42,7 +44,7 @@ func newPassDecryptCmd() *cobra.Command {
 			if len(outPath) > 4 && outPath[len(outPath)-4:] == ".enc" {
 				outPath = outPath[:len(outPath)-4]
 			}
-			if err := crypto.DecryptFileArgon2(options.file, options.pass, outPath); err != nil {
+			if err := crypto.DecryptFileArgon2WithOverwrite(options.file, password, outPath, options.force); err != nil {
 				return fmt.Errorf("decryption failed: %w", err)
 			}
 			if _, err := fmt.Fprintln(cmd.OutOrStdout(), "File decrypted successfully:"); err != nil {
@@ -56,7 +58,8 @@ func newPassDecryptCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVarP(&options.file, "file", "f", "", "File to decrypt (required)")
-	cmd.Flags().StringVarP(&options.pass, "pass", "p", "", "Password for Argon2id decryption (required)")
+	cmd.Flags().StringVarP(&options.pass, "pass", "p", "", "Password for automation (visible in process arguments; omit for hidden terminal prompt)")
 	cmd.Flags().StringVarP(&options.out, "out", "o", "", "Output folder (default: decrypted)")
+	cmd.Flags().BoolVar(&options.force, "force", false, "Replace an existing decrypted output")
 	return cmd
 }

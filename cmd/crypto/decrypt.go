@@ -11,10 +11,11 @@ import (
 )
 
 type decryptOptions struct {
-	file string
-	dir  string
-	key  string
-	out  string
+	file  string
+	dir   string
+	key   string
+	out   string
+	force bool
 }
 
 func newDecryptCmd() *cobra.Command {
@@ -24,7 +25,6 @@ func newDecryptCmd() *cobra.Command {
 		Aliases: []string{"dec"},
 		Short:   "Decrypt a file or folder (AES)",
 		RunE: func(cmd *cobra.Command, args []string) error {
-
 			if options.file == "" && options.dir == "" {
 				return fmt.Errorf("please provide --file or --dir")
 			}
@@ -58,14 +58,14 @@ func newDecryptCmd() *cobra.Command {
 				if len(outPath) > 4 && outPath[len(outPath)-4:] == ".enc" {
 					outPath = outPath[:len(outPath)-4]
 				}
-				if err := crypto.DecryptFileAES(options.file, key, outPath); err != nil {
+				if err := crypto.DecryptFileAESWithOverwrite(options.file, key, outPath, options.force); err != nil {
 					return err
 				}
 				if _, err := fmt.Fprintln(cmd.OutOrStdout(), "Decrypted file:", outPath); err != nil {
 					return fmt.Errorf("write decryption status: %w", err)
 				}
 			} else if options.dir != "" {
-				if err := crypto.DecryptFolderAES(options.dir, key, outFolder); err != nil {
+				if err := crypto.DecryptFolderAESWithOverwrite(options.dir, key, outFolder, options.force); err != nil {
 					return err
 				}
 				if _, err := fmt.Fprintln(cmd.OutOrStdout(), "Folder decrypted successfully to:", outFolder); err != nil {
@@ -80,5 +80,6 @@ func newDecryptCmd() *cobra.Command {
 	cmd.Flags().StringVarP(&options.dir, "dir", "d", "", "Folder to decrypt (.zip.enc)")
 	cmd.Flags().StringVarP(&options.key, "key", "k", "", "AES key in hex")
 	cmd.Flags().StringVarP(&options.out, "out", "o", "", "Output folder (default: decrypted)")
+	cmd.Flags().BoolVar(&options.force, "force", false, "Replace existing decrypted files (ZIP extraction rolls back published files on failure)")
 	return cmd
 }

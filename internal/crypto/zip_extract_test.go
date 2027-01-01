@@ -97,6 +97,72 @@ func TestSafeExtractZipRejectsFileDirectoryConflict(t *testing.T) {
 	}
 }
 
+func TestExtractFolderZipPreflightsCollisionsAndSupportsExplicitOverwrite(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "existing.txt"), []byte("preserve"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := createTestZip(t, map[string]string{"new.txt": "new", "existing.txt": "replacement"})
+	if err := ExtractFolderZip(path, root); err == nil {
+		t.Fatal("extraction unexpectedly overwrote an existing file")
+	}
+	if _, err := os.Lstat(filepath.Join(root, "new.txt")); !os.IsNotExist(err) {
+		t.Fatalf("preflight collision partially extracted new file: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(root, "existing.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "preserve" {
+		t.Fatalf("existing content changed: %q", got)
+	}
+	if err := ExtractFolderZipWithOverwrite(path, root, true); err != nil {
+		t.Fatalf("explicit overwrite failed: %v", err)
+	}
+	got, err = os.ReadFile(filepath.Join(root, "existing.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "replacement" {
+		t.Fatalf("overwritten content = %q", got)
+	}
+	got, err = os.ReadFile(filepath.Join(root, "new.txt"))
+	if err != nil || string(got) != "new" {
+		t.Fatalf("new extracted content = %q, %v", got, err)
+	}
+}
+
+func TestExtractFolderZipRejectsDuplicateNamesBeforePublishing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "duplicate.zip")
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := zip.NewWriter(file)
+	for _, content := range []string{"first", "second"} {
+		entry, err := writer.Create("same.txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := entry.Write([]byte(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if err := ExtractFolderZip(path, root); err == nil {
+		t.Fatal("duplicate ZIP names were accepted")
+	}
+	if _, err := os.Lstat(filepath.Join(root, "same.txt")); !os.IsNotExist(err) {
+		t.Fatalf("duplicate entry was partially published: %v", err)
+	}
+}
+
 func TestSafeExtractZipRejectsEntryCountLimit(t *testing.T) {
 	entries := make(map[string]string)
 	for i := range maxZipEntries + 1 {

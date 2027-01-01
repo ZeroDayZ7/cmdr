@@ -12,7 +12,7 @@ func TestWriteDecryptedAtomicPreservesExistingFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeDecryptedAtomic(path, []byte("new")); err != nil {
+	if err := writeDecryptedAtomicWithOverwrite(path, []byte("new"), true); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(path)

@@ -10,9 +10,10 @@ import (
 )
 
 type passEncryptOptions struct {
-	file string
-	pass string
-	out  string
+	file  string
+	pass  string
+	out   string
+	force bool
 }
 
 func newPassEncryptCmd() *cobra.Command {
@@ -30,8 +31,9 @@ Derives a 256-bit key using Argon2id and seals the file with AES-GCM.
 			if options.file == "" {
 				return fmt.Errorf("please provide a file to encrypt (--file / -f)")
 			}
-			if options.pass == "" {
-				return fmt.Errorf("please provide a password (--pass / -p)")
+			password, err := resolvePassphrase(cmd, options.pass)
+			if err != nil {
+				return err
 			}
 
 			outFolder := options.out
@@ -42,7 +44,7 @@ Derives a 256-bit key using Argon2id and seals the file with AES-GCM.
 				return fmt.Errorf("failed to create output folder: %w", err)
 			}
 
-			encPath, err := crypto.EncryptFileArgon2(options.file, options.pass, outFolder)
+			encPath, err := crypto.EncryptFileArgon2WithOverwrite(options.file, password, outFolder, options.force)
 			if err != nil {
 				return fmt.Errorf("encryption failed: %w", err)
 			}
@@ -57,7 +59,8 @@ Derives a 256-bit key using Argon2id and seals the file with AES-GCM.
 	}
 
 	cmd.Flags().StringVarP(&options.file, "file", "f", "", "File to encrypt (required)")
-	cmd.Flags().StringVarP(&options.pass, "pass", "p", "", "Password for Argon2id key derivation (required)")
+	cmd.Flags().StringVarP(&options.pass, "pass", "p", "", "Password for automation (visible in process arguments; omit for hidden terminal prompt)")
 	cmd.Flags().StringVarP(&options.out, "out", "o", "", "Output folder (default: encrypted)")
+	cmd.Flags().BoolVar(&options.force, "force", false, "Replace an existing encrypted output")
 	return cmd
 }

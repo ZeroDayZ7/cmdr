@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -83,34 +85,101 @@ func TerminateProcessWithStreams(pid string, osType string, out io.Writer) error
 	return nil
 }
 
-// #region GetPIDByPort
-// returns the PID of the process using the specified port.
-func GetPIDByPort(port int) (string, error) {
-	if runtime.GOOS == "windows" {
-		out, err := runCommand("netstat", "-ano")
-		if err != nil {
-			return "", err
-		}
-		for line := range strings.SplitSeq(string(out), "\n") {
-			line = strings.TrimSpace(line)
-			if line == "" {
-				continue
-			}
-			if strings.Contains(line, fmt.Sprintf(":%d", port)) {
-				fields := strings.Fields(line)
-				if len(fields) > 4 {
-					return fields[len(fields)-1], nil
-				}
-			}
-		}
-		return "", nil
+// GetPIDsByPort returns all processes listening on the requested local port.
+func GetPIDsByPort(port int) ([]string, error) {
+	if port < 1 || port > 65535 {
+		return nil, fmt.Errorf("invalid port %d: must be between 1 and 65535", port)
 	}
 
-	out, err := runCommand("lsof", "-i", fmt.Sprintf(":%d", port), "-t")
-	if err != nil || len(out) == 0 {
+	if runtime.GOOS == "windows" {
+		return getWindowsPIDsByPort(port, runProcessCommand)
+	}
+
+	out, err := runProcessCommand("lsof", "-i", fmt.Sprintf(":%d", port), "-t")
+	if err != nil {
+		return nil, fmt.Errorf("run lsof: %w", err)
+	}
+	return parsePIDLines(out), nil
+}
+
+func getWindowsPIDsByPort(port int, run func(string, ...string) ([]byte, error)) ([]string, error) {
+	if port < 1 || port > 65535 {
+		return nil, fmt.Errorf("invalid port %d: must be between 1 and 65535", port)
+	}
+	out, err := run("netstat", "-ano")
+	if err != nil {
+		return nil, fmt.Errorf("run netstat: %w", err)
+	}
+	return parseWindowsNetstatListenerPIDs(out, port)
+}
+
+// GetPIDByPort preserves the original single-result API and returns the first
+// matching process when multiple listeners share a port.
+func GetPIDByPort(port int) (string, error) {
+	pids, err := GetPIDsByPort(port)
+	if err != nil || len(pids) == 0 {
 		return "", err
 	}
-	return strings.TrimSpace(string(out)), nil
+	return pids[0], nil
+}
+
+func parseWindowsNetstatListenerPIDs(output []byte, port int) ([]string, error) {
+	if port < 1 || port > 65535 {
+		return nil, fmt.Errorf("invalid port %d: must be between 1 and 65535", port)
+	}
+	seen := make(map[string]struct{})
+	for _, line := range strings.Split(string(output), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 5 || !strings.EqualFold(fields[0], "TCP") || !strings.EqualFold(fields[len(fields)-2], "LISTENING") {
+			continue
+		}
+		localPort, ok := endpointPort(fields[1])
+		if !ok || localPort != port {
+			continue
+		}
+		pid, err := strconv.Atoi(fields[len(fields)-1])
+		if err != nil || pid < 1 {
+			continue
+		}
+		seen[strconv.Itoa(pid)] = struct{}{}
+	}
+	return sortedPIDs(seen), nil
+}
+
+func endpointPort(endpoint string) (int, bool) {
+	separator := strings.LastIndexByte(endpoint, ':')
+	if separator <= 0 || separator == len(endpoint)-1 {
+		return 0, false
+	}
+	port, err := strconv.Atoi(endpoint[separator+1:])
+	if err != nil || port < 1 || port > 65535 {
+		return 0, false
+	}
+	return port, true
+}
+
+func parsePIDLines(output []byte) []string {
+	seen := make(map[string]struct{})
+	for _, line := range strings.Fields(string(output)) {
+		pid, err := strconv.Atoi(line)
+		if err == nil && pid > 0 {
+			seen[strconv.Itoa(pid)] = struct{}{}
+		}
+	}
+	return sortedPIDs(seen)
+}
+
+func sortedPIDs(seen map[string]struct{}) []string {
+	pids := make([]string, 0, len(seen))
+	for pid := range seen {
+		pids = append(pids, pid)
+	}
+	sort.Slice(pids, func(i, j int) bool {
+		left, _ := strconv.Atoi(pids[i])
+		right, _ := strconv.Atoi(pids[j])
+		return left < right
+	})
+	return pids
 }
 
 // #region GetProcessesByName
