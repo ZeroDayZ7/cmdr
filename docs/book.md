@@ -278,3 +278,18 @@ cmdr config set quick.theme quick
 ```
 
 Relative CSS paths are resolved from `<user-home>/.cmdr`. Missing or invalid configured CSS falls back to the built-in Quick stylesheet. Explicit `--theme` values take precedence; otherwise standalone theme preferences are used, then Quick defaults. The existing browser selection is reused (`--browser`, `book.browser`, `CHROME_BIN`, then automatic discovery`).
+
+## PDF Connection
+
+Use `cmdr pdf conn connection init` to create `connection.yaml` in the current directory. It lists existing PDF files in merge order:
+
+```yaml
+extension: pdf
+output: combined.pdf
+files:
+  - "00"
+  - "01"
+  - "02"
+```
+
+Paths and `output` are resolved relative to `connection.yaml`. Merge with `cmdr pdf conn connection` or `cmdr pdf conn connection build --force`. This functionality does not use Chromium or modify `cmdr book`.

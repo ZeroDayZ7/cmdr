@@ -116,5 +116,6 @@ func NewPDFCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&force, "force", false, "replace an existing PDF")
 	cmd.Flags().StringVar(&imageFit, "image-fit", "", "image fit: cover (crop to fill A4) or contain (show the whole image)")
 	cmd.Flags().Float64VarP(&margin, "margin", "m", 0, "set equal page margins in millimeters")
+	cmd.AddCommand(NewPDFConnectionCmd())
 	return cmd
 }
