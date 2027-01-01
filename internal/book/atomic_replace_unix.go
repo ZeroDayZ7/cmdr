@@ -2,8 +2,10 @@
 
 package book
 
-import "os"
+import (
+	"github.com/zerodayz7/cmdr/internal/pdf"
+)
 
 func replaceFile(candidate, output string) error {
-	return os.Rename(candidate, output)
+	return pdf.ReplaceFile(candidate, output)
 }

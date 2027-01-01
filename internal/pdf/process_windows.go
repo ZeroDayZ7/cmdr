@@ -1,6 +1,6 @@
 //go:build windows
 
-package book
+package pdf
 
 import (
 	"os"
@@ -12,7 +12,7 @@ import (
 const createNewProcessGroup = 0x00000200
 
 func prepareChromiumProcess(command *exec.Cmd) {
-	command.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNewProcessGroup}
+	command.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNewProcessGroup | 0x08000000}
 	command.Cancel = func() error {
 		if command.Process == nil {
 			return os.ErrProcessDone

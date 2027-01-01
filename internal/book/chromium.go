@@ -6,15 +6,14 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/zerodayz7/cmdr/internal/globalconfig"
+	pdfengine "github.com/zerodayz7/cmdr/internal/pdf"
 )
 
 type BuildMode string
@@ -23,9 +22,9 @@ const (
 	BuildModeFull BuildMode = "full"
 	BuildModeFast BuildMode = "fast"
 
-	ChromiumInstallHelp = "install Google Chrome, Brave, Microsoft Edge, or Chromium and ensure it is on PATH, set `cmdr config set book.browser <path>`, or pass `--browser <path>`"
+	ChromiumInstallHelp = pdfengine.ChromiumInstallHelp
 	// This deadline covers three full-document Chromium prints and PDF post-processing.
-	chromiumBuildTimeout = 4 * time.Minute
+	chromiumBuildTimeout = pdfengine.BuildTimeout
 )
 
 // FindBrowser searches for a browser executable in the following order:
@@ -39,7 +38,7 @@ func FindBrowser(explicit string) (string, error) {
 
 // FindBrowserWithConfig applies CLI, global setting, environment, then browser-family discovery precedence.
 func FindBrowserWithConfig(explicit, configured string) (string, error) {
-	return findBrowser(explicit, configured, os.Getenv("CHROME_BIN"), os.Getenv("PATH"), runtime.GOOS, os.LookupEnv)
+	return pdfengine.FindBrowserWithConfig(explicit, configured)
 }
 
 func findBrowser(explicit, configured, chromeBin, pathValue, goos string, getenv func(string) (string, bool)) (string, error) {
@@ -463,40 +462,7 @@ func localFileURL(path string) (string, error) {
 }
 
 func validatePDF(path string) error {
-	info, err := os.Stat(path)
-	if err != nil {
-		return fmt.Errorf("PDF was not created at %s: %w", path, err)
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("PDF is not a regular file: %s", path)
-	}
-	if info.Size() < 5 {
-		return fmt.Errorf("PDF is too small: %d bytes", info.Size())
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = file.Close() }()
-	header := make([]byte, 5)
-	if _, err := file.Read(header); err != nil {
-		return fmt.Errorf("read PDF header: %w", err)
-	}
-	if string(header) != "%PDF-" {
-		return fmt.Errorf("missing %%PDF- header")
-	}
-	footerSize := int64(1024)
-	if info.Size() < footerSize {
-		footerSize = info.Size()
-	}
-	footer := make([]byte, footerSize)
-	if _, err := file.ReadAt(footer, info.Size()-footerSize); err != nil {
-		return fmt.Errorf("read PDF footer: %w", err)
-	}
-	if !strings.Contains(string(footer), "%%EOF") {
-		return fmt.Errorf("missing PDF EOF marker")
-	}
-	return nil
+	return pdfengine.ValidateFile(path)
 }
 
 var pdfCountPattern = regexp.MustCompile(`/Count\s+([0-9]+)`)
@@ -524,24 +490,7 @@ func countPDFPages(path string) (int, error) {
 }
 
 func runChromium(ctx context.Context, executable string, args []string) error {
-	command := exec.CommandContext(ctx, executable, args...)
-	prepareChromiumProcess(command)
-	command.WaitDelay = 5 * time.Second
-	output, err := command.CombinedOutput()
-	if err != nil {
-		message := strings.TrimSpace(string(output))
-		if ctx.Err() == context.DeadlineExceeded {
-			return fmt.Errorf("chromium PDF generation timed out after %s", chromiumBuildTimeout)
-		}
-		if ctx.Err() == context.Canceled {
-			return errors.New("chromium PDF generation canceled")
-		}
-		if message != "" {
-			return fmt.Errorf("chromium PDF generation failed: %w: %s", err, message)
-		}
-		return fmt.Errorf("chromium PDF generation failed: %w", err)
-	}
-	return nil
+	return pdfengine.RunChromium(ctx, executable, args)
 }
 
 type BuildPlan struct {

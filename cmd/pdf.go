@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 	bookengine "github.com/zerodayz7/cmdr/internal/book"
 	"github.com/zerodayz7/cmdr/internal/globalconfig"
+	pdfengine "github.com/zerodayz7/cmdr/internal/pdf"
 )
 
 func NewPDFCmd() *cobra.Command {
@@ -103,7 +104,7 @@ func NewPDFCmd() *cobra.Command {
 				return fmt.Errorf("close temporary standalone HTML: %w", err)
 			}
 			defer func() { _ = os.Remove(tempPath) }()
-			if err := bookengine.BuildPDFModeContext(cmd.Context(), nil, tempPath, outputPath, browser, force, bookengine.BuildModeFast); err != nil {
+			if err := pdfengine.BuildHTMLContext(cmd.Context(), tempPath, outputPath, browser, force); err != nil {
 				return err
 			}
 			cmd.Printf("PDF generated: %s\n", outputPath)
