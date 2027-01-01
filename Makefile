@@ -216,7 +216,7 @@ release-check:
 	@command -v $(GIT) >/dev/null 2>&1 || { echo 'Error: Git is not available in PATH.' >&2; exit 1; }
 	@tag="$(TAG)"; case "$$tag" in v*) ;; *) echo 'Error: TAG must start with v, for example v2.1.7-rc.3.' >&2; exit 1;; esac
 	@tag="$(TAG)"; version=$${tag#v}; project="$(VERSION)"; if [ -z "$$project" ]; then echo 'Error: could not read config.Version.' >&2; exit 1; fi; if [ "$$version" != "$$project" ]; then echo "Error: TAG $$tag does not match config.Version $$project." >&2; exit 1; fi
-	@tag="$(TAG)"; if echo "$$tag" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)($|-([0-9A-Za-z-]+)(\.[0-9A-Za-z-]+)*$)'; then :; else echo "Error: invalid release tag: $$tag" >&2; exit 1; fi
+	@tag="$(TAG)"; if printf '%s\n' "$$tag" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)($$|-([0-9A-Za-z-]+)(\.[0-9A-Za-z-]+)*$$)'; then :; else echo "Error: invalid release tag: $$tag" >&2; exit 1; fi
 	@if ! $(GIT) diff --quiet || ! $(GIT) diff --cached --quiet; then echo 'Error: release-check requires a clean working tree.' >&2; exit 1; fi
 	@if $(GIT) rev-parse -q --verify "refs/tags/$(TAG)" >/dev/null 2>&1; then echo 'Error: local tag $(TAG) already exists.' >&2; exit 1; fi
 	@existing="$$( $(GIT) ls-remote --exit-code --tags origin "refs/tags/$(TAG)" 2>/dev/null || true )"; if [ -n "$$existing" ]; then echo 'Error: remote tag $(TAG) already exists.' >&2; exit 1; fi
