@@ -114,7 +114,7 @@ func TestRejectInvalidOrUnroutedKeys(t *testing.T) {
 	if _, err := Set("book..browser", "path"); err == nil {
 		t.Fatal("expected invalid key error")
 	}
-	if _, err := Set("other.enabled", "true"); err == nil || !strings.Contains(err.Error(), "supported key patterns are book.* and pdf.*") {
+	if _, err := Set("other.enabled", "true"); err == nil || !strings.Contains(err.Error(), "supported key patterns are book.*, pdf.*, and quick.*") {
 		t.Fatalf("expected unrelated key routing error, got %v", err)
 	}
 }
@@ -123,4 +123,41 @@ func setHome(t *testing.T, home string) {
 	t.Helper()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+}
+
+func TestEnsureQuickDefaults(t *testing.T) {
+	setHome(t, t.TempDir())
+	configPath, cssPath, err := EnsureQuickDefaults("body { color: red; }")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(configPath) != QuickFileName {
+		t.Fatalf("Quick config path=%q", configPath)
+	}
+	if cssPath != filepath.Join(filepath.Dir(configPath), "quick", "quick.css") {
+		t.Fatalf("Quick CSS path=%q", cssPath)
+	}
+	if data, err := os.ReadFile(cssPath); err != nil || string(data) != "body { color: red; }" {
+		t.Fatalf("default Quick CSS=%q err=%v", data, err)
+	}
+	if err := os.WriteFile(cssPath, []byte("body { color: green; }"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, cssPath, err = EnsureQuickDefaults("body { color: red; }")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(cssPath); err != nil || string(data) != "body { color: green; }" {
+		t.Fatalf("existing Quick CSS was overwritten: %q err=%v", data, err)
+	}
+	if _, err := Set("quick.css.path", "custom.css"); err != nil {
+		t.Fatal(err)
+	}
+	_, cssPath, err = EnsureQuickDefaults("body { color: red; }")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cssPath != filepath.Join(filepath.Dir(configPath), "custom.css") {
+		t.Fatalf("custom CSS path=%q", cssPath)
+	}
 }

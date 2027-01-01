@@ -267,3 +267,14 @@ cmdr pdf dokument.md --margin 0
 ```
 
 When omitted, existing theme margins remain unchanged. `--image-fit cover` always uses zero margins for full-bleed output, regardless of `--margin`. The accepted range is 0–100 mm.
+
+## External Quick PDF configuration and CSS editing locations
+
+`--theme` overrides persistent standalone theme settings. Quick PDF configuration is stored in `<user-home>/.cmdr/quick-config.yaml`; the default stylesheet is `<user-home>/.cmdr/quick/quick.css`. Editing `quick.css` does not require recompiling or reinstalling CMDR.
+
+```powershell
+cmdr config set quick.css.path "quick/custom.css"
+cmdr config set quick.theme quick
+```
+
+Relative CSS paths are resolved from `<user-home>/.cmdr`. Missing or invalid configured CSS falls back to the built-in Quick stylesheet. Explicit `--theme` values take precedence; otherwise standalone theme preferences are used, then Quick defaults. The existing browser selection is reused (`--browser`, `book.browser`, `CHROME_BIN`, then automatic discovery`).

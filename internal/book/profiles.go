@@ -206,8 +206,8 @@ h1, h2, h3, h4, h5, h6 {
   break-after: avoid-page;
   page-break-after: avoid;
 }
-h1 { margin: 0 0 .8em; padding-bottom: .28em; border-bottom: 1px solid #d5e0e9; font-size: 25pt; }
-h2 { margin: 1.7em 0 .65em; padding-bottom: .22em; border-bottom: 1px solid #e1e8ee; font-size: 19pt; }
+h1 { margin: 0 0 .8em; padding-bottom: 0; font-size: 25pt; }
+h2 { margin: 1.7em 0 .65em; padding-bottom: 0; font-size: 19pt; }
 h3 { margin: 1.5em 0 .55em; font-size: 14pt; }
 h4 { margin: 1.3em 0 .45em; font-size: 12pt; }
 h5, h6 { margin: 1.2em 0 .4em; font-size: 10.5pt; }

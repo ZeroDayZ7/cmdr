@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zerodayz7/cmdr/internal/globalconfig"
 )
 
 func TestParseBuildMode(t *testing.T) {
@@ -251,5 +253,49 @@ func TestStandalonePDFMarginCSS(t *testing.T) {
 	}
 	if _, err := RenderMarkdownHTMLWithThemeAndImageFitAndMargin(md, "quick", "", -2); err == nil {
 		t.Fatal("negative margin was accepted")
+	}
+}
+
+func TestExternalQuickCSSAndFallback(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+
+	dir := t.TempDir()
+	md := filepath.Join(dir, "quick-external.md")
+	writeFile(t, md, "# Custom\n\nTekst.")
+
+	_, cssPath, err := globalconfig.EnsureQuickDefaults(quickProfileCSSTemplate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cssPath, []byte("/* user edit */\nbody { color: rgb(1, 2, 3); }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	html, err := RenderMarkdownHTMLWithThemeAndImageFit(md, "quick", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(html), "body { color: rgb(1, 2, 3); }") {
+		t.Fatal("edited external Quick CSS was not used")
+	}
+	if _, err := globalconfig.Set("quick.css.path", "missing/does-not-exist.css"); err != nil {
+		t.Fatal(err)
+	}
+	fallback, err := RenderMarkdownHTMLWithThemeAndImageFit(md, "quick", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(fallback), "CMDR quick-export profile") {
+		t.Fatal("missing external Quick CSS did not use embedded fallback")
+	}
+
+	technical, err := RenderMarkdownHTMLWithTheme(md, "technical")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(technical), "Technical publication profile") {
+		t.Fatal("explicit technical theme did not override Quick CSS")
 	}
 }

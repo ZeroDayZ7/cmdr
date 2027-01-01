@@ -20,7 +20,10 @@ func NewPDFCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "pdf <markdown-file>",
 		Short: "Generate a PDF from a single Markdown file",
-		Args:  cobra.ExactArgs(1),
+		Long: "Generate a PDF from one Markdown file using the independent Quick PDF style system. " +
+			"Quick configuration is stored in <CMDR config>/quick-config.yaml and the default CSS in <CMDR config>/quick/quick.css. " +
+			"Edit the CSS directly; changes apply on the next PDF generation.",
+		Args: cobra.ExactArgs(1),
 		Example: `  cmdr pdf rozdzial.md
 	  cmdr pdf docs/rozdzial-01.md -o rozdzial-01.pdf
 	  cmdr pdf dokument.md --theme academic
@@ -44,7 +47,12 @@ func NewPDFCmd() *cobra.Command {
 			if selectedTheme == "" {
 				selectedTheme, err = globalconfig.Get("pdf.theme")
 				if errors.Is(err, globalconfig.ErrKeyNotFound) {
-					selectedTheme = "quick"
+					selectedTheme, err = globalconfig.Get("quick.theme")
+					if errors.Is(err, globalconfig.ErrKeyNotFound) {
+						selectedTheme = "quick"
+					} else if err != nil {
+						return fmt.Errorf("load Quick PDF theme configuration: %w", err)
+					}
 				} else if err != nil {
 					return fmt.Errorf("load PDF theme configuration: %w", err)
 				}

@@ -23,6 +23,7 @@ import (
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
+	"github.com/zerodayz7/cmdr/internal/globalconfig"
 )
 
 type Heading struct {
@@ -400,7 +401,19 @@ func standaloneThemeCSS(documentDir, theme string) (string, error) {
 		theme = "quick"
 	}
 	if strings.EqualFold(theme, "quick") {
-		return quickProfileCSSTemplate, nil
+		_, cssPath, ensureErr := globalconfig.EnsureQuickDefaults(quickProfileCSSTemplate)
+		if ensureErr != nil {
+			return quickProfileCSSTemplate, nil
+		}
+		content, readErr := os.ReadFile(cssPath)
+		if readErr != nil {
+			return quickProfileCSSTemplate, nil
+		}
+		content, embedErr := embedCSSResources(documentDir, filepath.Dir(cssPath), content)
+		if embedErr != nil {
+			return quickProfileCSSTemplate, nil
+		}
+		return string(content), nil
 	}
 	if profile := normalizePublicationProfile(theme); profile != "" {
 		return publicationProfileCSS(profile), nil

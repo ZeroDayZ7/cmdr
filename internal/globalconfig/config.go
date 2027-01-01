@@ -13,8 +13,9 @@ import (
 )
 
 const (
-	BookFileName = "book-config.yaml"
-	PDFFileName  = "pdf-config.yaml"
+	BookFileName  = "book-config.yaml"
+	PDFFileName   = "pdf-config.yaml"
+	QuickFileName = "quick-config.yaml"
 )
 
 var ErrKeyNotFound = errors.New("configuration key not found")
@@ -40,6 +41,15 @@ func PDFPath() (string, error) {
 		return "", err
 	}
 	return filepath.Join(dir, PDFFileName), nil
+}
+
+// QuickPath returns the separate configuration file owned by the Quick PDF exporter.
+func QuickPath() (string, error) {
+	dir, err := Path()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, QuickFileName), nil
 }
 
 func Get(key string) (string, error) {
@@ -111,7 +121,7 @@ func moduleConfig(key string) (string, string, error) {
 		return "", "", err
 	}
 	if len(parts) < 2 {
-		return "", "", fmt.Errorf("configuration key %q is not routed to a module config; supported key patterns are book.* and pdf.*", key)
+		return "", "", fmt.Errorf("configuration key %q is not routed to a module config; supported key patterns are book.*, pdf.*, and quick.*", key)
 	}
 	var path string
 	switch parts[0] {
@@ -119,8 +129,10 @@ func moduleConfig(key string) (string, string, error) {
 		path, err = BookPath()
 	case "pdf":
 		path, err = PDFPath()
+	case "quick":
+		path, err = QuickPath()
 	default:
-		return "", "", fmt.Errorf("configuration key %q is not routed to a module config; supported key patterns are book.* and pdf.*", key)
+		return "", "", fmt.Errorf("configuration key %q is not routed to a module config; supported key patterns are book.*, pdf.*, and quick.*", key)
 	}
 	if err != nil {
 		return "", "", err
