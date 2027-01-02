@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/zerodayz7/cmdr/internal/globalconfig"
+	cmdrmath "github.com/zerodayz7/cmdr/internal/math"
 	pdfengine "github.com/zerodayz7/cmdr/internal/pdf"
 )
 
@@ -175,12 +176,9 @@ func BuildPDFWithBrowserModeContext(ctx context.Context, project *Project, htmlP
 	}
 	defer func() { _ = os.Remove(candidatePath) }()
 
-	inputURL, err := pdfengine.LocalFileURL(htmlPath)
+	diagnostics, err := runChromiumHTML(ctx, executable, htmlPath, candidatePath)
+	reportMathDiagnostics(diagnostics)
 	if err != nil {
-		return fmt.Errorf("construct preview HTML URL: %w", err)
-	}
-	args := []string{"--headless", "--disable-gpu", "--no-first-run", "--no-pdf-header-footer", "--print-to-pdf=" + candidatePath, inputURL}
-	if err := runChromium(ctx, executable, args); err != nil {
 		return err
 	}
 	if err := validatePDF(candidatePath); err != nil {
@@ -235,7 +233,7 @@ func BuildPDFWithBrowserModeContext(ctx context.Context, project *Project, htmlP
 	if err := os.Remove(candidatePath); err != nil {
 		return fmt.Errorf("prepare final pagination pass: %w", err)
 	}
-	if err := runChromium(ctx, executable, args); err != nil {
+	if _, err := runChromiumHTML(ctx, executable, htmlPath, candidatePath); err != nil {
 		return fmt.Errorf("final pagination pass: %w", err)
 	}
 	if err := validatePDF(candidatePath); err != nil {
@@ -248,7 +246,7 @@ func BuildPDFWithBrowserModeContext(ctx context.Context, project *Project, htmlP
 	if err := os.Remove(candidatePath); err != nil {
 		return fmt.Errorf("prepare pagination stability pass: %w", err)
 	}
-	if err := runChromium(ctx, executable, args); err != nil {
+	if _, err := runChromiumHTML(ctx, executable, htmlPath, candidatePath); err != nil {
 		return fmt.Errorf("pagination stability pass: %w", err)
 	}
 	if err := validatePDF(candidatePath); err != nil {
@@ -322,6 +320,16 @@ func countPDFPages(path string) (int, error) {
 
 func runChromium(ctx context.Context, executable string, args []string) error {
 	return pdfengine.RunChromium(ctx, executable, args)
+}
+
+func runChromiumHTML(ctx context.Context, executable, htmlPath, outputPath string) ([]cmdrmath.Diagnostic, error) {
+	return pdfengine.PrintHTMLWithMath(ctx, htmlPath, outputPath, executable)
+}
+
+func reportMathDiagnostics(diagnostics []cmdrmath.Diagnostic) {
+	for _, diagnostic := range diagnostics {
+		fmt.Fprintf(os.Stderr, "warning: KaTeX error at Markdown line %d: %s\n", diagnostic.Line, diagnostic.Message)
+	}
 }
 
 type BuildPlan struct {

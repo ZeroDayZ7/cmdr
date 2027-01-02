@@ -107,6 +107,23 @@ Paths are project-relative, and paths that escape the project (including through
 - The starter technical stylesheet includes screen and print rules, `@page` size/margins, mirrored inside/outside margins, typographic defaults, page breaks, widow/orphan control, tables, quotes, and code blocks. Edit CSS without rebuilding CMDR. System serif/monospace fonts are used as fallbacks; projects may add licensed font files under `assets/fonts` and reference them from CSS.
 - `cmdr book build` passes the HTML to headless Chromium’s print-to-PDF implementation. It does not use the image-only fpdf generator, Pandoc, or LaTeX.
 
+### Mathematics
+
+Both `cmdr pdf` and `cmdr book build` render LaTeX math delimiters with the KaTeX v0.19.8 assets bundled inside CMDR. No project-local installation, Node.js, npm, CDN, or Internet connection is required. Inline math uses `\(...\)` and display math uses `\[...\]`:
+
+```markdown
+Energy: \(E = mc^2\).
+
+\[
+\begin{aligned}
+a^2 + b^2 &= c^2 \\
+E &= mc^2
+\end{aligned}
+\]
+```
+
+Math delimiters inside inline code and fenced code blocks remain code. Invalid or unclosed expressions remain visible in the output with their Markdown source and line number; PDF generation also reports a warning. Long display equations can use KaTeX alignment environments such as `aligned`, `split`, and `gathered`; equations that still exceed the available width are reported instead of silently clipped.
+
 ## Existing C Embedded project
 
 No content migration is needed. Run `cmdr book init "C:\\Users\\Neo\\Desktop\\WWW\\C" --title "C Embedded"`, then review the generated `book.yaml`, add/adjust chapter titles, and run `cmdr book check` on that directory. Its numbered files under `chapters/` will be assembled in natural numeric order; image links continue to resolve relative to their original Markdown files. The initializer adds default styles only when those files are missing and does not change Markdown or image files.

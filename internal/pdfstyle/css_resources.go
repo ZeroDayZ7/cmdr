@@ -86,7 +86,7 @@ func EmbedCSSResources(root, base string, css []byte) ([]byte, error) {
 		if !ok {
 			return nil, fmt.Errorf("malformed CSS url() resource")
 		}
-		if strings.HasPrefix(value, "#") || strings.HasPrefix(value, "data:font/ttf;base64,") || strings.HasPrefix(value, "data:font/otf;base64,") {
+		if strings.HasPrefix(value, "#") || strings.HasPrefix(value, "data:font/ttf;base64,") || strings.HasPrefix(value, "data:font/otf;base64,") || strings.HasPrefix(value, "data:font/woff2;base64,") {
 			i = end
 			continue
 		}
@@ -251,10 +251,10 @@ func validateCSSResource(value string) error {
 	if value == "" {
 		return fmt.Errorf("CSS url() resource must not be empty")
 	}
-	if strings.HasPrefix(value, "data:image/") || strings.HasPrefix(value, "data:font/") || strings.HasPrefix(value, "data:application/octet-stream;") {
+	if strings.HasPrefix(value, "data:image/") || strings.HasPrefix(value, "data:application/octet-stream;") {
 		return nil
 	}
-	if strings.HasPrefix(value, "#") || strings.HasPrefix(value, "data:font/ttf;base64,") || strings.HasPrefix(value, "data:font/otf;base64,") {
+	if strings.HasPrefix(value, "#") || strings.HasPrefix(value, "data:font/ttf;base64,") || strings.HasPrefix(value, "data:font/otf;base64,") || strings.HasPrefix(value, "data:font/woff2;base64,") {
 		return nil
 	}
 	parsed, err := url.Parse(value)

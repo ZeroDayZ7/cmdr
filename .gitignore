@@ -30,6 +30,7 @@ go.work.sum
 **/temp.md
 **/*.patch
 **/*.patch~
+internal/math/build/*
 
 # C++ / CMake
 cpp/build/

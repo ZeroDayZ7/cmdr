@@ -19,6 +19,7 @@ import (
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
 	"github.com/zerodayz7/cmdr/internal/globalconfig"
+	cmdrmath "github.com/zerodayz7/cmdr/internal/math"
 	"github.com/zerodayz7/cmdr/internal/pdfstyle"
 )
 
@@ -75,7 +76,7 @@ func RenderMarkdownHTMLWithThemeAndImageFitAndMargin(markdownPath, theme, imageF
 	}
 	var highlightCSS bytes.Buffer
 	markdown := goldmark.New(
-		goldmark.WithExtensions(extension.GFM, extension.Footnote, highlighting.NewHighlighting(
+		goldmark.WithExtensions(extension.GFM, extension.Footnote, cmdrmath.Extension(), highlighting.NewHighlighting(
 			highlighting.WithStyle("github"),
 			highlighting.WithGuessLanguage(false),
 			highlighting.WithFormatOptions(chromahtml.WithClasses(true)),
@@ -84,19 +85,28 @@ func RenderMarkdownHTMLWithThemeAndImageFitAndMargin(markdownPath, theme, imageF
 		goldmark.WithParserOptions(parser.WithAttribute()),
 	)
 	document := markdown.Parser().Parse(text.NewReader(source))
+	hasMath := false
 	if err := ast.Walk(document, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
 		}
 		image, ok := node.(*ast.Image)
-		if !ok {
+		if ok {
+			resolved, resolveErr := embedStandaloneImage(absPath, string(image.Destination))
+			if resolveErr != nil {
+				return ast.WalkStop, resolveErr
+			}
+			image.Destination = []byte(resolved)
 			return ast.WalkContinue, nil
 		}
-		resolved, resolveErr := embedStandaloneImage(absPath, string(image.Destination))
-		if resolveErr != nil {
-			return ast.WalkStop, resolveErr
+		switch typed := node.(type) {
+		case *cmdrmath.InlineNode:
+			typed.Source = filepath.Base(absPath)
+			hasMath = true
+		case *cmdrmath.BlockNode:
+			typed.Source = filepath.Base(absPath)
+			hasMath = true
 		}
-		image.Destination = []byte(resolved)
 		return ast.WalkContinue, nil
 	}); err != nil {
 		return nil, fmt.Errorf("process standalone Markdown: %w", err)
@@ -149,13 +159,28 @@ func RenderMarkdownHTMLWithThemeAndImageFitAndMargin(markdownPath, theme, imageF
 	if imageFit == "" && marginMM >= 0 {
 		css += fmt.Sprintf("\n@page { size: A4 portrait; margin: %gmm !important; }\n", marginMM)
 	}
+	mathJS := ""
+	if hasMath {
+		mathCSS, script, err := cmdrmath.HTMLAssets()
+		if err != nil {
+			return nil, err
+		}
+		css += "\n" + mathCSS
+		mathJS = script
+	}
 	if err := pdfstyle.ValidateEmbeddedCSS([]byte(css)); err != nil {
 		return nil, fmt.Errorf("standalone HTML CSS: %w", err)
 	}
 	var out strings.Builder
 	fmt.Fprintf(&out, "<!doctype html><html lang=\"pl-PL\"><head><meta charset=\"utf-8\"><title>%s</title><style>%s</style></head><body><main>", html.EscapeString(title), css)
 	out.Write(body.Bytes())
-	out.WriteString("</main></body></html>")
+	out.WriteString("</main>")
+	if mathJS != "" {
+		out.WriteString(`<script id="` + cmdrmath.BootstrapScriptID + `">`)
+		out.WriteString(mathJS)
+		out.WriteString("</script>")
+	}
+	out.WriteString("</body></html>")
 	return []byte(out.String()), nil
 }
 

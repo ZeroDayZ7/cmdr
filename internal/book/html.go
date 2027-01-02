@@ -22,6 +22,7 @@ import (
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
+	cmdrmath "github.com/zerodayz7/cmdr/internal/math"
 	"github.com/zerodayz7/cmdr/internal/pdfstyle"
 )
 
@@ -67,7 +68,7 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 	result := CheckResult{Chapters: len(project.Manifest.Source.Chapters), MarkdownFiles: len(project.Files)}
 	var highlightCSS bytes.Buffer
 	markdown := goldmark.New(
-		goldmark.WithExtensions(extension.GFM, extension.Footnote, highlighting.NewHighlighting(
+		goldmark.WithExtensions(extension.GFM, extension.Footnote, cmdrmath.Extension(), highlighting.NewHighlighting(
 			highlighting.WithStyle("github"),
 			highlighting.WithGuessLanguage(false),
 			highlighting.WithFormatOptions(chromahtml.WithClasses(true)),
@@ -79,6 +80,7 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 	chapterHeadings := make(map[int][]Heading)
 	chapterIDs := make(map[int]string)
 	usedIDs := make(map[string]int)
+	hasMath := false
 
 	for _, file := range project.Files {
 		source, err := os.ReadFile(file.Path)
@@ -108,6 +110,12 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 				id := uniqueHeadingID(slug(title), usedIDs)
 				typed.SetAttributeString("id", id)
 				fileHeadings = append(fileHeadings, Heading{Level: typed.Level, Title: title, ID: id})
+			case *cmdrmath.InlineNode:
+				typed.Source = relativePath(project.Root, file.Path)
+				hasMath = true
+			case *cmdrmath.BlockNode:
+				typed.Source = relativePath(project.Root, file.Path)
+				hasMath = true
 			}
 			return ast.WalkContinue, nil
 		}); err != nil {
@@ -219,6 +227,17 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 		return nil, result, err
 	}
 	combinedCSS := highlightCSS.String() + "\n" + styles + "\n" + typographyCSS + "\n" + paginationCSS + "\n" + pageCSS
+	mathJS := ""
+	mathCSS := ""
+	if hasMath {
+		var script string
+		mathCSS, script, err = cmdrmath.HTMLAssets()
+		if err != nil {
+			return nil, result, err
+		}
+		combinedCSS += "\n" + mathCSS
+		mathJS = script
+	}
 	if err := pdfstyle.ValidateEmbeddedCSS([]byte(combinedCSS)); err != nil {
 		return nil, result, fmt.Errorf("generated CSS: %w", err)
 	}
@@ -237,6 +256,8 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 	out.WriteString(paginationCSS)
 	out.WriteByte('\n')
 	out.WriteString(pageCSS)
+	out.WriteByte('\n')
+	out.WriteString(mathCSS)
 	out.WriteString("</style>\n</head>\n<body>\n")
 	fmt.Fprintf(&out, `<header class="title-page"><span class="cmdr-page-marker">CMDRPAGE:title</span><p class="eyebrow">%s</p><h1>%s</h1>`, html.EscapeString(strings.ToUpper(project.Manifest.Language)), html.EscapeString(project.Manifest.Title))
 	if project.Manifest.Subtitle != "" {
@@ -254,7 +275,13 @@ func RenderHTML(project *Project, options RenderOptions) ([]byte, CheckResult, e
 	}
 	out.WriteString("<main>\n")
 	out.WriteString(body.String())
-	out.WriteString("</main>\n</body>\n</html>\n")
+	out.WriteString("</main>\n")
+	if mathJS != "" {
+		out.WriteString(`<script id="` + cmdrmath.BootstrapScriptID + `">`)
+		out.WriteString(mathJS)
+		out.WriteString("</script>\n")
+	}
+	out.WriteString("</body>\n</html>\n")
 	return []byte(out.String()), result, nil
 }
 

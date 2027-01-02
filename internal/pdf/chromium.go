@@ -237,6 +237,14 @@ func ValidateFile(path string) error {
 }
 
 func PrintHTML(ctx context.Context, htmlPath, outputCandidate, explicitBrowser, configuredBrowser string) error {
+	diagnostics, err := PrintHTMLWithMath(ctx, htmlPath, outputCandidate, explicitBrowser)
+	for _, diagnostic := range diagnostics {
+		fmt.Fprintf(os.Stderr, "warning: KaTeX error at Markdown line %d: %s\n", diagnostic.Line, diagnostic.Message)
+	}
+	return err
+}
+
+func printHTMLCLI(ctx context.Context, htmlPath, outputCandidate, explicitBrowser, configuredBrowser string) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}

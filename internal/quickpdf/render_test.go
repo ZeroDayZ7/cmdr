@@ -50,6 +50,31 @@ func TestRenderMarkdownHTMLAndLocalImages(t *testing.T) {
 	}
 }
 
+func TestQuickRendererIncludesMathAssetsOnlyForMathDocuments(t *testing.T) {
+	setQuickHome(t, t.TempDir())
+	dir := t.TempDir()
+	markdown := filepath.Join(dir, "document.md")
+	writeQuickFixture(t, markdown, "Plain Markdown.\n")
+	plain, err := RenderMarkdownHTMLWithTheme(markdown, "technical")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(plain), "data-cmdr-math=") || strings.Contains(string(plain), "data:font/woff2") {
+		t.Fatal("document without math unexpectedly includes KaTeX assets")
+	}
+
+	writeQuickFixture(t, markdown, "Inline \\(\\frac{a}{b}\\).\n\n\\[ E = mc^2 \\]\n")
+	withMath, err := RenderMarkdownHTMLWithTheme(markdown, "technical")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{`data-cmdr-math="inline"`, `data-cmdr-math="block"`, "data:font/woff2;base64,", "katex.render", "document.fonts.ready"} {
+		if !strings.Contains(string(withMath), expected) {
+			t.Errorf("math HTML missing %q", expected)
+		}
+	}
+}
+
 func TestRenderThemesCSSAndImageFit(t *testing.T) {
 	setQuickHome(t, t.TempDir())
 	dir := t.TempDir()
