@@ -113,8 +113,55 @@ func TestLoadRejectsDuplicateAndUnknownFields(t *testing.T) {
 	if err := os.WriteFile(path, []byte(unknown), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("an unknown field in one definition should be isolated: %v", err)
+	}
+	if _, ok := cfg.InvalidCommands["gstatus"]; !ok || len(cfg.Commands) != 0 {
+		t.Fatalf("unknown field was not isolated to its definition: %+v", cfg)
+	}
+}
+
+func TestLoadIsolatesSemanticDefinitionErrorsAndValidateReportsAll(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "commands.json")
+	data := `{"commands":{
+		"gstatus":{"description":"valid","command":"git","args":["status"]},
+		"emptyexe":{"command":" "},
+		"unknown":{"command":"git","shell":"bash"},
+		"duplicatefield":{"command":"git","command":"other"},
+		"badargs":{"command":"git","args":"not-an-array"}
+	}}`
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("one invalid command definition blocked loading: %v", err)
+	}
+	if len(cfg.Commands) != 2 || cfg.Commands["gstatus"].Executable != "git" || cfg.Commands["emptyexe"].Executable != " " {
+		t.Fatalf("validly decoded definitions were not retained: %+v", cfg.Commands)
+	}
+	if len(cfg.InvalidCommands) != 3 {
+		t.Fatalf("invalid definitions=%v, want 3 isolated errors", cfg.InvalidCommands)
+	}
+	if err := Validate(cfg); err == nil {
+		t.Fatal("Validate accepted invalid definitions")
+	} else {
+		for _, name := range []string{"emptyexe", "unknown", "duplicatefield", "badargs"} {
+			if !strings.Contains(err.Error(), name) {
+				t.Errorf("Validate error omitted %s: %v", name, err)
+			}
+		}
+	}
+}
+
+func TestLoadStillRejectsInvalidJSONAsWholeConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "commands.json")
+	if err := os.WriteFile(path, []byte(`{"commands":{"good":{"command":"git"},"broken":{"command":`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := Load(path); err == nil {
-		t.Fatal("expected unknown field error")
+		t.Fatal("malformed JSON was not rejected as a whole config")
 	}
 }
 

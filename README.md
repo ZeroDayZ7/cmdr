@@ -105,15 +105,6 @@ cmdr crypto --help
 | `custom` | Initialize, list, and validate user-defined commands. |
 | `doctor` | Diagnose configuration, permissions, connectivity, and updater readiness. |
 | `files-combine` | Combine profile-matched files into one text file. |
-| `gbranch` | Show the current Git branch. |
-| `gdiff` | Show unstaged Git changes. |
-| `glog` | Show the five most recent Git commits. |
-| `goenv` | Show selected Go environment values. |
-| `gremote` | List Git remotes. |
-| `gstash` | List Git stashes. |
-| `gstatus` | Show the short Git working-tree status. |
-| `gtest` | Run `go test ./...`. |
-| `gvet` | Run `go vet ./...`. |
 | `hello` | Display a greeting. |
 | `help` | Display help for a command. |
 | `info` | Show project structure and usage information; includes `info go`. |
@@ -125,7 +116,7 @@ cmdr crypto --help
 | `update` | Check for or install stable and pre-release updates. |
 | `version` | Display the version and build information. |
 
-The `g*` commands and `gexport` are created from `~/.cmdr/commands.json` during startup. If that file is missing, CMDR loads no dynamic custom commands. Running `cmdr custom init` creates the file with the built-in example configuration without overwriting an existing one.
+The `g*` commands and `gexport` are user-defined examples loaded from `~/.cmdr/commands.json` during startup; they are not standard CMDR commands. If that file is missing, CMDR loads no custom commands. Running `cmdr custom init` creates the file with example definitions without overwriting an existing one. Custom commands run directly by name but are intentionally omitted from `cmdr --help`; use `cmdr custom list` to browse configured entries. The `gfc` example below is user-specific and is not included in the default configuration.
 
 Additional aliases are implemented by many commands. Use `cmdr <command> --help` for the current flags and aliases.
 
@@ -231,7 +222,9 @@ cmdr checksum ./secret.txt -a sha512 -o
 
 Do not pass sensitive passwords in shell history or process listings unless that is acceptable for the environment. For the password bootstrap workflow, see [Prepare Password](./docs/PREPARE-PASSWORD.md).
 
-### Git and Go Shortcuts
+### Custom Git and Go Command Examples
+
+After the matching definitions have been added to `~/.cmdr/commands.json`, invoke them directly. They remain hidden from the root help and are listed by `cmdr custom list`.
 
 ```bash
 # Show the current Git branch
@@ -254,6 +247,9 @@ cmdr gstash
 
 # Show selected Go environment values
 cmdr goenv
+
+# Collect frontend/backend sources (only if you configure gfc)
+cmdr gfc
 
 # Run all Go tests
 cmdr gtest
@@ -380,7 +376,7 @@ Each command definition can use a separate executable and arguments:
 ```json
 {
   "commands": {
-    "gdif": {
+    "gdiff": {
       "description": "Export Git diff to patch file",
       "command": "git",
       "args": ["diff"],

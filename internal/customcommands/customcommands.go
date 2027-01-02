@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strings"
 
 	"github.com/zerodayz7/cmdr/internal/profiles"
@@ -28,7 +29,8 @@ type Command struct {
 }
 
 type Config struct {
-	Commands map[string]Command `json:"commands"`
+	Commands        map[string]Command `json:"commands"`
+	InvalidCommands map[string]string  `json:"-"`
 }
 
 func ConfigPath() (string, error) {
@@ -133,19 +135,92 @@ func Load(path string) (Config, error) {
 	} else if duplicate != "" {
 		return Config{}, fmt.Errorf("invalid JSON in %s: duplicate custom command name %q", path, duplicate)
 	}
-	var cfg Config
+	if duplicate, err := duplicateJSONObjectField(data); err != nil {
+		return Config{}, fmt.Errorf("invalid JSON in %s: %w", path, err)
+	} else if duplicate != "" {
+		return Config{}, fmt.Errorf("invalid JSON in %s: duplicate field %q", path, duplicate)
+	}
+	var rawConfig struct {
+		Commands map[string]json.RawMessage `json:"commands"`
+	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&cfg); err != nil {
+	if err := decoder.Decode(&rawConfig); err != nil {
 		return Config{}, fmt.Errorf("invalid JSON in %s: %w", path, err)
 	}
 	if err := ensureSingleJSONDocument(decoder); err != nil {
 		return Config{}, fmt.Errorf("invalid JSON in %s: %w", path, err)
 	}
-	if cfg.Commands == nil {
-		cfg.Commands = map[string]Command{}
+	cfg := Config{Commands: make(map[string]Command), InvalidCommands: make(map[string]string)}
+	for name, rawDefinition := range rawConfig.Commands {
+		definition, err := decodeCommandDefinition(rawDefinition)
+		if err != nil {
+			cfg.InvalidCommands[name] = err.Error()
+			continue
+		}
+		cfg.Commands[name] = definition
 	}
 	return cfg, nil
+}
+
+func decodeCommandDefinition(data json.RawMessage) (Command, error) {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return Command{}, errors.New("definition must be a JSON object")
+	}
+	if duplicate, err := duplicateJSONObjectField(trimmed); err != nil {
+		return Command{}, err
+	} else if duplicate != "" {
+		return Command{}, fmt.Errorf("duplicate field %q", duplicate)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(trimmed))
+	decoder.DisallowUnknownFields()
+	var definition Command
+	if err := decoder.Decode(&definition); err != nil {
+		return Command{}, err
+	}
+	if err := ensureSingleJSONDocument(decoder); err != nil {
+		return Command{}, err
+	}
+	return definition, nil
+}
+
+// duplicateJSONObjectField checks duplicate keys in one JSON object without
+// descending into nested values. It is used for the config envelope and each
+// command definition separately so one bad definition can be isolated.
+func duplicateJSONObjectField(data []byte) (string, error) {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	first, err := decoder.Token()
+	if err != nil {
+		return "", err
+	}
+	opening, ok := first.(json.Delim)
+	if !ok || opening != '{' {
+		return "", nil
+	}
+	seen := make(map[string]bool)
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			return "", err
+		}
+		key, ok := token.(string)
+		if !ok {
+			return "", errors.New("object key is not a string")
+		}
+		if seen[key] {
+			return key, nil
+		}
+		seen[key] = true
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return "", err
+		}
+	}
+	if _, err := decoder.Token(); err != nil {
+		return "", err
+	}
+	return "", nil
 }
 
 func duplicateCommandName(data []byte) (string, error) {
@@ -216,25 +291,53 @@ func ensureSingleJSONDocument(decoder *json.Decoder) error {
 }
 
 func Validate(cfg Config) error {
-	for name, definition := range cfg.Commands {
-		if !namePattern.MatchString(name) {
-			return fmt.Errorf("invalid custom command name %q: use letters, digits, '_' or '-', starting with a letter", name)
+	issues := make([]string, 0, len(cfg.InvalidCommands)+len(cfg.Commands))
+	names := make([]string, 0, len(cfg.InvalidCommands)+len(cfg.Commands))
+	for name := range cfg.InvalidCommands {
+		names = append(names, name)
+	}
+	for name := range cfg.Commands {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	seen := make(map[string]bool, len(names))
+	for _, name := range names {
+		if seen[name] {
+			continue
 		}
-		executable := strings.TrimSpace(definition.Executable)
-		if executable == "" {
-			return fmt.Errorf("custom command %q has no executable", name)
+		seen[name] = true
+		if message, invalid := cfg.InvalidCommands[name]; invalid {
+			issues = append(issues, fmt.Sprintf("custom command %q: %s", name, message))
+			continue
 		}
-		if strings.IndexByte(executable, 0) >= 0 {
-			return fmt.Errorf("custom command %q has an invalid executable", name)
+		if err := ValidateCommand(name, cfg.Commands[name]); err != nil {
+			issues = append(issues, err.Error())
 		}
-		for i, arg := range definition.Args {
-			if strings.IndexByte(arg, 0) >= 0 {
-				return fmt.Errorf("custom command %q has an invalid argument at index %d", name, i)
-			}
+	}
+	if len(issues) > 0 {
+		return errors.New(strings.Join(issues, "\n"))
+	}
+	return nil
+}
+
+func ValidateCommand(name string, definition Command) error {
+	if !namePattern.MatchString(name) {
+		return fmt.Errorf("invalid custom command name %q: use letters, digits, '_' or '-', starting with a letter", name)
+	}
+	executable := strings.TrimSpace(definition.Executable)
+	if executable == "" {
+		return fmt.Errorf("custom command %q has no executable", name)
+	}
+	if strings.IndexByte(executable, 0) >= 0 {
+		return fmt.Errorf("custom command %q has an invalid executable", name)
+	}
+	for i, arg := range definition.Args {
+		if strings.IndexByte(arg, 0) >= 0 {
+			return fmt.Errorf("custom command %q has an invalid argument at index %d", name, i)
 		}
-		if strings.IndexByte(definition.Output, 0) >= 0 {
-			return fmt.Errorf("custom command %q has an invalid output path", name)
-		}
+	}
+	if strings.IndexByte(definition.Output, 0) >= 0 {
+		return fmt.Errorf("custom command %q has an invalid output path", name)
 	}
 	return nil
 }
