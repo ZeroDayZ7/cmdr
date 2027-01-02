@@ -63,7 +63,6 @@ func init() {
 		NewUpdateCmd(),
 		NewUpdateHelperCmd(),
 		NewPDFCmd(),
-		bookcmd.NewBuildCmd(),
 		bookcmd.NewBookCmd(),
 		assets.NewAssetsCmd(),
 		bootstrap.NewBootstrapCmd(),

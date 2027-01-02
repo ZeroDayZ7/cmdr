@@ -168,9 +168,9 @@ func TestQuickBrowserConfigurationPrecedence(t *testing.T) {
 	}
 }
 
-func TestTopLevelBuildAndPDFCommandsRegistered(t *testing.T) {
-	if build, _, err := rootCmd.Find([]string{"build"}); err != nil || build == nil {
-		t.Fatalf("top-level build command is not registered: %v", err)
+func TestStandaloneBuildCommandIsNotRegistered(t *testing.T) {
+	if build, _, err := rootCmd.Find([]string{"build"}); err == nil && build != nil {
+		t.Fatalf("standalone build command is still registered: %v", build.CommandPath())
 	}
 	if pdf, _, err := rootCmd.Find([]string{"pdf"}); err != nil || pdf == nil {
 		t.Fatalf("top-level pdf command is not registered: %v", err)

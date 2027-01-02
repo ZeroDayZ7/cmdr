@@ -219,15 +219,12 @@ Build a book in FULL mode (default) with accurate TOC and visible page numbering
 
 ```sh
 cmdr book build . --mode full
-# shorthand alias
-cmdr build . --mode full
 ```
 
 Use FAST mode for a one-pass Chromium print without PDF text analysis, TOC page-number discovery, or stability passes:
 
 ```sh
 cmdr book build . --mode fast
-cmdr build . --mode fast
 ```
 
 FAST remains suitable for regular printing and preserves styles, margins, fonts, images, page breaks, and Polish characters. It may use a simple PDF-page overlay for visible page numbers; FULL is required for hidden heading markers, TOC page-number accuracy, and special-page numbering rules.

@@ -23,6 +23,16 @@ func executeForTest(args ...string) (string, error) {
 	return out.String(), err
 }
 
+func hasHelpCommandEntry(output, name string) bool {
+	for _, line := range strings.Split(output, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) > 0 && fields[0] == name && strings.HasPrefix(line, "  ") {
+			return true
+		}
+	}
+	return false
+}
+
 func TestRootHelpIncludesBanner(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	out, err := executeForTest("--help")
@@ -31,6 +41,23 @@ func TestRootHelpIncludesBanner(t *testing.T) {
 	}
 	if !strings.Contains(out, "DEVELOPER TOOLKIT") || !strings.Contains(out, "Available Commands:") {
 		t.Fatalf("unexpected root help:\n%s", out)
+	}
+}
+
+func TestBuildAppearsOnlyUnderBookHelp(t *testing.T) {
+	rootHelp, err := executeForTest("--help")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasHelpCommandEntry(rootHelp, "build") {
+		t.Fatalf("root help still lists standalone build:\n%s", rootHelp)
+	}
+	bookHelp, err := executeForTest("book", "--help")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasHelpCommandEntry(bookHelp, "build") {
+		t.Fatalf("book help does not list build:\n%s", bookHelp)
 	}
 }
 

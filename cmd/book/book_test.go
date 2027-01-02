@@ -65,6 +65,28 @@ func TestBookHelpListsProfilesAndWorkflow(t *testing.T) {
 	}
 }
 
+func TestBookBuildKeepsArgumentsAndFlags(t *testing.T) {
+	bookCmd := NewBookCmd()
+	buildCmd, _, err := bookCmd.Find([]string{"build"})
+	if err != nil || buildCmd == nil {
+		t.Fatalf("book build command is not registered: %v", err)
+	}
+	if buildCmd.Use != "build <project-directory>" {
+		t.Fatalf("book build usage changed: %q", buildCmd.Use)
+	}
+	for _, name := range []string{"output", "force", "browser", "theme", "mode"} {
+		if buildCmd.Flags().Lookup(name) == nil {
+			t.Errorf("book build flag --%s is missing", name)
+		}
+	}
+	if output := buildCmd.Flags().Lookup("output"); output == nil || output.Shorthand != "o" {
+		t.Errorf("book build output shorthand changed: %+v", output)
+	}
+	if mode := buildCmd.Flags().Lookup("mode"); mode == nil || mode.DefValue != "full" {
+		t.Errorf("book build default mode changed: %+v", mode)
+	}
+}
+
 func TestCreateAndInitGenerateParsableEducationalManifest(t *testing.T) {
 	parent := t.TempDir()
 	var output bytes.Buffer
