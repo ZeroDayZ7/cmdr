@@ -14,21 +14,16 @@ import (
 	cmdrmath "github.com/zerodayz7/cmdr/internal/math"
 )
 
-// PrintHTMLWithMath prints HTML and, when math markers are present, waits for
-// KaTeX, local fonts, and layout through Chromium DevTools before printing.
-// It returns recoverable formula diagnostics; they are also rendered visibly
-// in the resulting document.
+// PrintHTMLWithMath prints Quick PDF HTML through Chromium DevTools. Math
+// documents wait for KaTeX, local fonts, and layout before printing; every
+// Quick PDF print includes CSS backgrounds. Recoverable formula diagnostics
+// are also rendered visibly in the resulting document.
 func PrintHTMLWithMath(ctx context.Context, htmlPath, outputCandidate, executable string) ([]cmdrmath.Diagnostic, error) {
 	htmlData, err := os.ReadFile(htmlPath)
 	if err != nil {
 		return nil, fmt.Errorf("read preview HTML: %w", err)
 	}
-	if !strings.Contains(string(htmlData), `<script id="`+cmdrmath.BootstrapScriptID+`">`) {
-		if err := printHTMLCLI(ctx, htmlPath, outputCandidate, executable, ""); err != nil {
-			return nil, err
-		}
-		return nil, nil
-	}
+	hasMath := strings.Contains(string(htmlData), `<script id="`+cmdrmath.BootstrapScriptID+`">`)
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -62,24 +57,33 @@ func PrintHTMLWithMath(ctx context.Context, htmlPath, outputCandidate, executabl
 	if err := chromedp.Do(browserCtx, chromedp.Navigate(inputURL)); err != nil {
 		return nil, fmt.Errorf("open math HTML in Chromium: %w", err)
 	}
-	var diagnosticJSON string
-	readyExpression := `(async () => {
+	var diagnostics []cmdrmath.Diagnostic
+	if hasMath {
+		var diagnosticJSON string
+		readyExpression := `(async () => {
   if (!window.__cmdrMathReady) throw new Error("KaTeX initialization did not start");
   return JSON.stringify(await window.__cmdrMathReady);
 })()`
-	if diagnosticJSON, err = chromedp.Run(browserCtx, chromedp.Evaluate[string](readyExpression, chromedp.EvalAwaitPromise, chromedp.EvalAsValue)); err != nil {
-		return nil, fmt.Errorf("wait for KaTeX and fonts: %w", err)
-	}
-	var diagnostics []cmdrmath.Diagnostic
-	if err := json.Unmarshal([]byte(diagnosticJSON), &diagnostics); err != nil {
-		return nil, fmt.Errorf("decode KaTeX diagnostics: %w", err)
+		if diagnosticJSON, err = chromedp.Run(browserCtx, chromedp.Evaluate[string](readyExpression, chromedp.EvalAwaitPromise, chromedp.EvalAsValue)); err != nil {
+			return nil, fmt.Errorf("wait for KaTeX and fonts: %w", err)
+		}
+		if err := json.Unmarshal([]byte(diagnosticJSON), &diagnostics); err != nil {
+			return nil, fmt.Errorf("decode KaTeX diagnostics: %w", err)
+		}
+	} else if _, err := chromedp.Run(browserCtx, chromedp.Evaluate[string](`(async () => {
+  await document.fonts.ready;
+  await Promise.all(Array.from(document.images, image => image.decode().catch(() => {})));
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  return "ready";
+})()`, chromedp.EvalAwaitPromise, chromedp.EvalAsValue)); err != nil {
+		return nil, fmt.Errorf("wait for document fonts and layout: %w", err)
 	}
 
 	var pdfData []byte
 	if err := chromedp.Do(browserCtx, chromedp.Func(func(ctx context.Context, target *chromedp.Target) error {
 		result, err := cdp.Call(ctx, target, page.PrintToPDF, page.PrintToPDFParams{
 			DisplayHeaderFooter: new(false),
-			PrintBackground:     new(false),
+			PrintBackground:     new(true),
 			PreferCSSPageSize:   new(true),
 		})
 		pdfData = result.Data

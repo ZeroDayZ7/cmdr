@@ -244,28 +244,6 @@ func PrintHTML(ctx context.Context, htmlPath, outputCandidate, explicitBrowser, 
 	return err
 }
 
-func printHTMLCLI(ctx context.Context, htmlPath, outputCandidate, explicitBrowser, configuredBrowser string) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	executable, err := FindBrowserWithConfig(explicitBrowser, configuredBrowser)
-	if err != nil {
-		return err
-	}
-	inputURL, err := LocalFileURL(htmlPath)
-	if err != nil {
-		return fmt.Errorf("construct preview HTML URL: %w", err)
-	}
-	args := []string{"--headless", "--disable-gpu", "--no-first-run", "--no-pdf-header-footer", "--print-to-pdf=" + outputCandidate, inputURL}
-	if err := RunChromium(ctx, executable, args); err != nil {
-		return err
-	}
-	if err := ValidateFile(outputCandidate); err != nil {
-		return err
-	}
-	return nil
-}
-
 func BuildHTMLContext(ctx context.Context, htmlPath, outputPath, explicitBrowser, configuredBrowser string, force bool) error {
 	if ctx == nil {
 		ctx = context.Background()
