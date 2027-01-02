@@ -9,15 +9,13 @@ import (
 
 func NewPDFConnectionCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:     "conn",
-		Aliases: []string{"connection"},
-		Short:   "Merge existing PDF files (alias: connection)",
+		Use:     "connection",
+		Aliases: []string{"conn"},
+		Short:   "Merge existing PDF files (alias: conn)",
 		Long:    "Merge existing PDF documents according to connection.yaml. This is independent of Markdown PDF generation and Book publishing.",
-		Example: `  cmdr pdf conn init
-  cmdr pdf connection init
-  cmdr pdf conn build
+		Example: `  cmdr pdf connection init
   cmdr pdf connection build
-  cmdr pdf conn build --force`,
+  cmdr pdf connection build --force`,
 	}
 	cmd.AddCommand(newPDFConnectionBuildCmd(), newPDFConnectionInitCmd())
 	return cmd
@@ -30,9 +28,8 @@ func newPDFConnectionBuildCmd() *cobra.Command {
 		Use:   "build",
 		Short: "Merge PDFs from connection.yaml",
 		Args:  cobra.NoArgs,
-		Example: `  cmdr pdf conn build
-  cmdr pdf connection build
-  cmdr pdf conn build --config ./chap/connection.yaml --force`,
+		Example: `  cmdr pdf connection build
+  cmdr pdf connection build --config ./chap/connection.yaml --force`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if configPath == "" {
 				configPath = filepath.Join(".", "connection.yaml")
@@ -65,9 +62,8 @@ func newPDFConnectionInitCmd() *cobra.Command {
 		Use:   "init",
 		Short: "Create a connection.yaml template",
 		Args:  cobra.NoArgs,
-		Example: `  cmdr pdf conn init
-  cmdr pdf connection init
-  cmdr pdf conn init --force`,
+		Example: `  cmdr pdf connection init
+  cmdr pdf connection init --force`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if configPath == "" {
 				configPath = filepath.Join(".", "connection.yaml")

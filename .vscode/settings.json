@@ -8,7 +8,7 @@
     // "**/.github": true,
     // "**/.gitignore": true,
     "**/bin/": true,
-    "**/build/": true,
+    // "**/build/": true,
     "**/scripts/": true,
     "**/test/": true,
     "**/test_sandbox/": true,

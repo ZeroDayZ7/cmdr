@@ -305,15 +305,17 @@ Relative CSS paths are resolved from `<user-home>/.cmdr`. The config is validate
 
 ## PDF Connection
 
-Use `cmdr pdf conn init` or `cmdr pdf connection init` to create `connection.yaml` in the current directory. It lists existing PDF files in merge order:
+Use `cmdr pdf connection init` to create `connection.yaml` in the current directory. The `conn` spelling remains a compatible alias. The `files` list controls merge order; optional names become the top-level PDF bookmarks:
 
 ```yaml
 extension: pdf
 output: combined.pdf
 files:
-  - "00"
-  - "01"
-  - "02"
+  - name: Wprowadzenie
+    file: "00"
+  - name: Dokumentacja techniczna
+    file: "01"
+  - file: "02"
 ```
 
-Paths and `output` are resolved relative to `connection.yaml`. Merge with `cmdr pdf conn build` or `cmdr pdf connection build --force`. This functionality does not use Chromium or modify `cmdr book`.
+The legacy scalar entries (`- "00"`) remain supported and may be mixed with named entries. If `name` is omitted, the PDF file name is used as the bookmark label. Existing bookmarks in each source PDF remain nested below its document bookmark. Paths and `output` are resolved relative to `connection.yaml`. Merge with `cmdr pdf connection build` or `cmdr pdf connection build --force`. This functionality does not use Chromium or modify `cmdr book`.
